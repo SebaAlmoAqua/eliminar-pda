@@ -17,4 +17,9 @@ Use agent-browser CLI/MCP for read-only control discovery; use Playwright for de
 - Set its two inputs to the earliest and latest `Fecha de creación` dates across the supplied WA and WE workbooks, formatted `DD.MM.YYYY` for SAP. Both workbooks must exist and contain dates; otherwise stop before changing the browser.
 - Call `webgui.steps.set_center_and_creation_dates(page, wa_path, we_path)` with an authenticated page and explicit workbook paths. The center value-help dialog and adjacent creation-date fields were inspected in the authorized SAP WebGUI session. This does not press `Ejecutar` or `Anular`.
 
-Further steps await the user's instructions.
+## Step 3 — PDA operation codes (local preparation)
+
+- `webgui.steps.operation_codes_from_workbooks(wa_path, we_path)` reads the `Operación PDA` column from both files and keeps unique codes in WA-then-WE order, preserving leading zeroes. It rejects missing files, missing columns, and invalid rows instead of silently omitting operations.
+- The supplied workbooks currently contain 2,520 distinct valid codes. Clipboard upload, confirmation with F8, and return to the cockpit still need an authorized inspection of this specific SAP action; no code currently transfers these values to SAP.
+
+Later steps await the user's instructions.

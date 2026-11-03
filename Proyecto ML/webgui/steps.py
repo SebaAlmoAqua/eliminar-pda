@@ -3,7 +3,7 @@
 from datetime import date
 import re
 
-from bot.controller.allowlist import load_workbook_data
+from bot.controller.allowlist import load_workbook_data, normalize_op
 
 
 def select_pda_cockpit(page):
@@ -42,3 +42,18 @@ def set_center_and_creation_dates(page, wa_path, we_path):
     creation_date.fill(start)
     # shortcut: the end date is the next input in this SAP layout; scope it if the layout changes.
     creation_date.locator("xpath=following::input[1]").fill(end)
+
+
+def operation_codes_from_workbooks(wa_path, we_path):
+    """Return every distinct PDA operation from WA then WE, without silent skips."""
+    codes = []
+    for path in (wa_path, we_path):
+        rows = load_workbook_data(path).rows
+        if not rows or "Operación PDA" not in rows[0]:
+            raise ValueError("Workbook must contain Operación PDA rows")
+        for row in rows:
+            code = normalize_op(row["Operación PDA"])
+            if code is None:
+                raise ValueError("Invalid Operación PDA value in workbook")
+            codes.append(code)
+    return list(dict.fromkeys(codes))

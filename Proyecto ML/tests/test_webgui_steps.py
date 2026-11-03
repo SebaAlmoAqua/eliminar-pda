@@ -4,7 +4,11 @@ import re
 
 import pytest
 
-from webgui.steps import select_pda_cockpit, set_center_and_creation_dates
+from webgui.steps import (
+    operation_codes_from_workbooks,
+    select_pda_cockpit,
+    set_center_and_creation_dates,
+)
 
 
 def test_select_pda_cockpit_checks_screen_before_and_after():
@@ -139,3 +143,39 @@ def test_set_center_and_creation_dates_rejects_empty_dates_before_browser(tmp_pa
 
     with pytest.raises(ValueError, match="valid Fecha de creación dates"):
         set_center_and_creation_dates(None, *paths)
+
+
+def test_operation_codes_from_workbooks_preserves_order_and_leading_zeroes(tmp_path):
+    from openpyxl import Workbook
+
+    paths = []
+    for name, codes in (("WA.xlsx", ["00123", "456"]), ("WE.xlsx", ["456", "0789"])):
+        path = tmp_path / name
+        wb = Workbook()
+        wb.active.append(["Operación PDA"])
+        for code in codes:
+            wb.active.append([code])
+        wb.save(path)
+        paths.append(path)
+
+    assert operation_codes_from_workbooks(*paths) == ["00123", "456", "0789"]
+
+
+def test_operation_codes_from_workbooks_rejects_missing_or_invalid_rows(tmp_path):
+    from openpyxl import Workbook
+
+    wa = tmp_path / "WA.xlsx"
+    wb = Workbook()
+    wb.active.append(["Operación PDA"])
+    wb.active.append(["123"])
+    wb.save(wa)
+    with pytest.raises(FileNotFoundError):
+        operation_codes_from_workbooks(wa, tmp_path / "WE.xlsx")
+
+    we = tmp_path / "WE.xlsx"
+    wb = Workbook()
+    wb.active.append(["Operación PDA"])
+    wb.active.append(["not-a-code"])
+    wb.save(we)
+    with pytest.raises(ValueError, match="Operación PDA"):
+        operation_codes_from_workbooks(wa, we)
