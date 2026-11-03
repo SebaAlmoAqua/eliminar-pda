@@ -1,6 +1,7 @@
 """Incremental SAP WebGUI steps; no business-changing actions."""
 
 from datetime import date
+import re
 
 from bot.controller.allowlist import load_workbook_data
 
@@ -29,11 +30,15 @@ def set_center_and_creation_dates(page, wa_path, we_path):
     page.get_by_role(
         "heading", name="Softproviding Core - Cockpit de datos PDA"
     ).wait_for(state="visible")
-    page.get_by_role("textbox", name="Centro Necesarios").fill("AI")
-    page.get_by_text("Resultados del proceso de búsqueda").wait_for(state="visible")
-    page.get_by_text("AI09", exact=True).last.click()
-    dates = page.get_by_text("Fecha de creación:", exact=True).locator(
-        "xpath=ancestor::tr[1]"
-    ).get_by_role("textbox")
-    dates.nth(0).fill(start)
-    dates.nth(1).fill(end)
+    center = page.get_by_role("textbox", name="Centro Necesarios")
+    center.fill("AI")
+    center.press("F4")
+    dialog = page.get_by_role("dialog", name=re.compile(r"^Centro \("))
+    dialog.get_by_role("textbox", name="Centro").fill("AI09")
+    dialog.get_by_role("button", name=re.compile(r"^Ir\b")).click()
+    dialog.get_by_role("gridcell", name="AI09").click()
+    dialog.get_by_role("button", name=re.compile(r"^OK\b")).click()
+    creation_date = page.get_by_role("textbox", name="Fecha de creación")
+    creation_date.fill(start)
+    # shortcut: the end date is the next input in this SAP layout; scope it if the layout changes.
+    creation_date.locator("xpath=following::input[1]").fill(end)

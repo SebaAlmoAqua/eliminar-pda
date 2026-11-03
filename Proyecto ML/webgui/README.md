@@ -13,8 +13,8 @@ Use agent-browser CLI/MCP for read-only control discovery; use Playwright for de
 
 ## Step 2 — Center and creation dates
 
-- On the PDA cockpit screen, type `AI` in `Centro`, choose the `AI09` suggestion shown in the supplied screenshot, and find the `Fecha de creación` row under `Fecha`.
+- On the PDA cockpit screen, type `AI` in `Centro`, open its value-help dialog with F4, filter for `AI09`, and confirm the matching center. Then find the `Fecha de creación` fields under `Fecha`.
 - Set its two inputs to the earliest and latest `Fecha de creación` dates across the supplied WA and WE workbooks, formatted `DD.MM.YYYY` for SAP. Both workbooks must exist and contain dates; otherwise stop before changing the browser.
-- Call `webgui.steps.set_center_and_creation_dates(page, wa_path, we_path)` with an authenticated page and explicit workbook paths. This does not press `Ejecutar` or `Anular`. The center suggestion and date-row selectors are based on screenshots and still require a read-only live check before use.
+- Call `webgui.steps.set_center_and_creation_dates(page, wa_path, we_path)` with an authenticated page and explicit workbook paths. The center value-help dialog and adjacent creation-date fields were inspected in the authorized SAP WebGUI session. This does not press `Ejecutar` or `Anular`.
 
 Further steps await the user's instructions.

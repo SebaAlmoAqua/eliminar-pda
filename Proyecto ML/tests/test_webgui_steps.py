@@ -1,5 +1,7 @@
 """Offline checks for the incremental SAP WebGUI path."""
 
+import re
+
 import pytest
 
 from webgui.steps import select_pda_cockpit, set_center_and_creation_dates
@@ -71,43 +73,50 @@ def test_set_center_and_creation_dates_uses_both_workbooks(tmp_path):
         def fill(self, value):
             events.append((self.name, "fill", value))
 
+        def press(self, key):
+            events.append((self.name, "press", key))
+
         def wait_for(self, *, state):
             events.append((self.name, "wait_for", state))
-
-        @property
-        def last(self):
-            return self
 
         def click(self):
             events.append((self.name, "click"))
 
         def locator(self, selector):
-            assert selector == "xpath=ancestor::tr[1]"
-            return self
+            assert selector == "xpath=following::input[1]"
+            return Locator("Fecha de creación end")
 
         def get_by_role(self, role, *, name=None):
-            assert role == "textbox"
-            return self
-
-        def nth(self, index):
-            return Locator(f"{self.name}:{index}")
+            assert self.name == "Centro dialog"
+            if role == "textbox":
+                assert name == "Centro"
+                return Locator("Dialog Centro")
+            if role == "gridcell":
+                assert name == "AI09"
+                return Locator("AI09 gridcell")
+            assert role == "button" and isinstance(name, re.Pattern)
+            assert name.search("Ir  Resaltado") or name.search("OK  Resaltado")
+            return Locator("Ir" if name.search("Ir  Resaltado") else "OK")
 
     class Page:
-        def get_by_role(self, role, *, name):
-            return Locator(name)
-
-        def get_by_text(self, text, *, exact=False):
-            return Locator(text)
+        def get_by_role(self, role, *, name=None):
+            if role == "dialog":
+                assert isinstance(name, re.Pattern) and name.search("Centro (1)")
+                return Locator("Centro dialog")
+            return Locator(name or role)
 
     set_center_and_creation_dates(Page(), wa, we)
 
     assert events == [
         ("Softproviding Core - Cockpit de datos PDA", "wait_for", "visible"),
         ("Centro Necesarios", "fill", "AI"),
-        ("Resultados del proceso de búsqueda", "wait_for", "visible"),
-        ("AI09", "click"),
-        ("Fecha de creación::0", "fill", "01.11.2026"),
-        ("Fecha de creación::1", "fill", "05.11.2026"),
+        ("Centro Necesarios", "press", "F4"),
+        ("Dialog Centro", "fill", "AI09"),
+        ("Ir", "click"),
+        ("AI09 gridcell", "click"),
+        ("OK", "click"),
+        ("Fecha de creación", "fill", "01.11.2026"),
+        ("Fecha de creación end", "fill", "05.11.2026"),
     ]
 
 
