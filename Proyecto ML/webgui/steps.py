@@ -1,4 +1,4 @@
-"""Incremental SAP WebGUI steps; no business-changing actions."""
+"""Incremental SAP WebGUI steps with per-operation annulment guards."""
 
 from datetime import date
 import re
@@ -117,3 +117,41 @@ def execute_pda_report(page, workbook_path):
     )
     page.get_by_role("gridcell", name="Nivel 2").first.wait_for(state="visible")
     return len(codes)
+
+
+def annul_we_operation(page, allowed_codes, code):
+    """Annul exactly one verified green WE detail; never retry an uncertain click."""
+    if code not in allowed_codes or not re.match(
+        rf"^Softproviding Core - Operación PDA {re.escape(code)} - ", page.title()
+    ):
+        raise ValueError("Selected PDA is not the requested WE operation")
+    icon = """code => {const b=[...document.querySelectorAll('[role="button"]')]
+        .find(x=>x.textContent?.trim()===code);
+        return b?.closest('tr')?.cells[0]?.querySelector('svg use')
+        ?.getAttribute('xlink:href')||null} """
+    detail = """() => {const rows=[...document.querySelectorAll('tr')],
+        value=label=>rows.find(r=>r.cells?.length>1 &&
+        r.cells[0].textContent.trim()===label)?.cells[1]?.textContent.trim();
+        return [value('Operación PDA :'),value('Tipo de documento :')]}"""
+    if (
+        page.evaluate(icon, code) != "#_SAPGUI-icons_1_s_b_bokd"
+        or page.evaluate(detail) != [code, "WE"]
+    ):
+        raise ValueError("WE PDA detail or green status could not be verified")
+    button = page.get_by_role("button", name="Anular", exact=True)
+    if button.count() != 1 or not button.is_enabled():
+        raise ValueError("Anular is not available for the selected WE PDA")
+    button.click()
+    page.wait_for_function(
+        """code => {const b=[...document.querySelectorAll('[role="button"]')]
+            .find(x=>x.textContent?.trim()===code),
+            status=b?.closest('tr')?.cells[0]?.querySelector('svg use')
+            ?.getAttribute('xlink:href'),
+            success=[...document.querySelectorAll('[role="alert"],[role="note"]')]
+            .some(x=>x.textContent?.includes('Con éxito')&&x.textContent?.includes(code)),
+            anular=[...document.querySelectorAll('[role="button"],button')]
+            .some(x=>x.textContent?.trim()==='Anular'||x.title==='Anular');
+            return status==='#_SAPGUI-icons_1_s_b_ston'&&success&&!anular}""",
+        arg=code,
+        timeout=20000,
+    )
