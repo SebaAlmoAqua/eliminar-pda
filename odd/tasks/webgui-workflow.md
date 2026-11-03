@@ -12,7 +12,7 @@ Branch: `feat/webgui-workflow` | Delivery: `ask-on-risk` | Runner: `..\.venv\Scr
 ## Tasks
 
 - T1 [S1-S3] inline; verified; commit: `6be3d90`. Route: one bounded step and test; no writer trigger. Checks: observed RED, focused pytest, offline suite, structural readback. Risk: no existing bot changes; browser action limited to radio selection.
-- T2 [S4] inline; offline verified; commit: pending. Route: separate additive step reusing `load_workbook_data`, with no existing bot edits. Checks: observed RED on missing import, GREEN 5 focused tests, offline suite 341 passed; live selectors remain unverified until authorized session inspection. No local WA/WE books are present.
+- T2 [S4] inline; offline verified; commit: `4584bd0`. Route: separate additive step reusing `load_workbook_data`, with no existing bot edits. Checks: observed RED on missing import, GREEN 5 focused tests, offline suite 341 passed; live selectors remain unverified until authorized session inspection. No local WA/WE books are present.
 
 ## Log
 
