@@ -13,8 +13,8 @@ Branch: `feat/webgui-workflow` | Delivery: `ask-on-risk` | Runner: `..\.venv\Scr
 ## Tasks
 
 - T1 [S1-S3] inline; verified; commit: `6be3d90`. Route: one bounded step and test; no writer trigger. Checks: observed RED, focused pytest, offline suite, structural readback. Risk: no existing bot changes; browser action limited to radio selection.
-- T2 [S4] inline; verified WA-only correction; prior commits: `4584bd0`, `b63dad0`; correction commit pending. RED missing single-workbook import, GREEN focused tests and 346 offline tests passed. Live WA date values matched 26.10.2026..30.10.2026. No report execution or void.
-- T3 [S5] inline; verified for WA selection, no report execution; prior prep commit: `d2025f2`; correction commit pending. WA-only 1,260 codes prepared; authorized agent-browser/Playwright upload showed `Seleccionar valores ind. (1260)` before `Tomar (F8)` returned to cockpit. Playwright repeat guard refused a second upload to the existing selection. Ten focused tests and 346 offline tests passed. The full code happy path was not rerun against the already-loaded session to avoid duplicating selection.
+- T2 [S4] inline; verified WA-only correction; commits: `4584bd0`, `b63dad0`, `a571de2`. RED missing single-workbook import, GREEN focused tests and 346 offline tests passed. Live WA date values matched 26.10.2026..30.10.2026. No report execution or void.
+- T3 [S5] inline; verified for WA selection, no report execution; commits: `d2025f2`, `a571de2`. WA-only 1,260 codes prepared; authorized agent-browser/Playwright upload showed `Seleccionar valores ind. (1260)` before `Tomar (F8)` returned to cockpit. Playwright repeat guard refused a second upload to the existing selection. Ten focused tests and 346 offline tests passed. The full code happy path was not rerun against the already-loaded session to avoid duplicating selection.
 
 ## Log
 
