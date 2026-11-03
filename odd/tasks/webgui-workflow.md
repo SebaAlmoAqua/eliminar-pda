@@ -14,7 +14,7 @@ Branch: `feat/webgui-workflow` | Delivery: `ask-on-risk` | Runner: `..\.venv\Scr
 
 - T1 [S1-S3] inline; verified; commit: `6be3d90`. Route: one bounded step and test; no writer trigger. Checks: observed RED, focused pytest, offline suite, structural readback. Risk: no existing bot changes; browser action limited to radio selection.
 - T2 [S4] inline; verified for filter preparation; commits: `4584bd0`, `b63dad0`. Route: additive step reusing `load_workbook_data`, with no existing bot edits. Checks: RED/GREEN focused tests, 341 offline tests passed, live agent-browser/Playwright filter readback in SPR (300). No report execution or void performed.
-- T3 [S5] inline; pending. Local source prep: RED missing import, GREEN 7 focused tests; validated 2,520 distinct numeric codes from WA/WE, preserving order and leading zeroes. Remote inspection/upload: blocked pending explicit authorization for the named SAP session, clipboard transfer and F8. No report execution or void.
+- T3 [S5] inline; pending; local preparation commit: `d2025f2`. Local source prep: RED missing import, GREEN 7 focused tests, 343 offline tests passed; validated 2,520 distinct numeric codes from WA/WE, preserving order and leading zeroes. Remote inspection/upload: blocked pending explicit authorization for the named SAP session, clipboard transfer and F8. No report execution or void.
 
 ## Log
 
