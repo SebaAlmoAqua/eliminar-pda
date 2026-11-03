@@ -14,12 +14,12 @@ Use agent-browser CLI/MCP for read-only control discovery; use Playwright for de
 ## Step 2 — Center and creation dates
 
 - On the PDA cockpit screen, type `AI` in `Centro`, open its value-help dialog with F4, filter for `AI09`, and confirm the matching center. Then find the `Fecha de creación` fields under `Fecha`.
-- Set its two inputs to the earliest and latest `Fecha de creación` dates across the supplied WA and WE workbooks, formatted `DD.MM.YYYY` for SAP. Both workbooks must exist and contain dates; otherwise stop before changing the browser.
-- Call `webgui.steps.set_center_and_creation_dates(page, wa_path, we_path)` with an authenticated page and explicit workbook paths. The center value-help dialog and adjacent creation-date fields were inspected in the authorized SAP WebGUI session. This does not press `Ejecutar` or `Anular`.
+- Set its two inputs to the earliest and latest `Fecha de creación` dates from the current workbook, formatted `DD.MM.YYYY` for SAP. A missing or undated workbook stops before changing the browser.
+- Call `webgui.steps.set_center_and_creation_dates(page, workbook_path)` with an authenticated page. Use WA for this pass; only after the entire WA process is completed may the same flow be repeated for WE. This does not press `Ejecutar` or `Anular`.
 
-## Step 3 — PDA operation codes (local preparation)
+## Step 3 — PDA operation codes
 
-- `webgui.steps.operation_codes_from_workbooks(wa_path, we_path)` reads the `Operación PDA` column from both files and keeps unique codes in WA-then-WE order, preserving leading zeroes. It rejects missing files, missing columns, and invalid rows instead of silently omitting operations.
-- The supplied workbooks currently contain 2,520 distinct valid codes. Clipboard upload, confirmation with F8, and return to the cockpit still need an authorized inspection of this specific SAP action; no code currently transfers these values to SAP.
+- `webgui.steps.operation_codes_from_workbook(workbook_path)` reads only the current file's `Operación PDA` column, preserving leading zeroes and unique order; it rejects missing files, missing columns and invalid rows. The supplied WA has 1,260 distinct valid codes; **do not include WE in this pass**.
+- `webgui.steps.upload_pda_operations(page, workbook_path)` requires an empty cockpit selection, opens its multiple-selection dialog, writes the codes to the clipboard, uploads them, verifies the exact count on `Seleccionar valores ind. (N)`, and presses `Tomar (F8)` to return. The isolated session showed WA count 1,260 before F8. This does not press the cockpit's `Ejecutar` or `Anular`.
 
 Later steps await the user's instructions.

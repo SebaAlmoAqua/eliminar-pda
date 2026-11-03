@@ -17,15 +17,13 @@ def select_pda_cockpit(page):
     ).wait_for(state="visible")
 
 
-def set_center_and_creation_dates(page, wa_path, we_path):
-    """Select AI09 and set the inclusive creation-date range from WA and WE."""
-    books = [load_workbook_data(path) for path in (wa_path, we_path)]
-    if any(not book.date_min or not book.date_max for book in books):
-        raise ValueError("WA and WE must each contain valid Fecha de creación dates")
-    first = min(book.date_min for book in books)
-    last = max(book.date_max for book in books)
-    start = date.fromisoformat(first).strftime("%d.%m.%Y")
-    end = date.fromisoformat(last).strftime("%d.%m.%Y")
+def set_center_and_creation_dates(page, workbook_path):
+    """Select AI09 and use the current workbook for both creation dates."""
+    book = load_workbook_data(workbook_path)
+    if not book.date_min or not book.date_max:
+        raise ValueError("Workbook must contain valid Fecha de creación dates")
+    start = date.fromisoformat(book.date_min).strftime("%d.%m.%Y")
+    end = date.fromisoformat(book.date_max).strftime("%d.%m.%Y")
 
     page.get_by_role(
         "heading", name="Softproviding Core - Cockpit de datos PDA"
@@ -44,16 +42,44 @@ def set_center_and_creation_dates(page, wa_path, we_path):
     creation_date.locator("xpath=following::input[1]").fill(end)
 
 
-def operation_codes_from_workbooks(wa_path, we_path):
-    """Return every distinct PDA operation from WA then WE, without silent skips."""
+def operation_codes_from_workbook(workbook_path):
+    """Return distinct PDA operations from one workbook without silent skips."""
     codes = []
-    for path in (wa_path, we_path):
-        rows = load_workbook_data(path).rows
-        if not rows or "Operación PDA" not in rows[0]:
-            raise ValueError("Workbook must contain Operación PDA rows")
-        for row in rows:
-            code = normalize_op(row["Operación PDA"])
-            if code is None:
-                raise ValueError("Invalid Operación PDA value in workbook")
-            codes.append(code)
+    rows = load_workbook_data(workbook_path).rows
+    if not rows or "Operación PDA" not in rows[0]:
+        raise ValueError("Workbook must contain Operación PDA rows")
+    for row in rows:
+        code = normalize_op(row["Operación PDA"])
+        if code is None:
+            raise ValueError("Invalid Operación PDA value in workbook")
+        codes.append(code)
     return list(dict.fromkeys(codes))
+
+
+def upload_pda_operations(page, workbook_path):
+    """Load one workbook into the PDA selection and return without running it."""
+    codes = operation_codes_from_workbook(workbook_path)
+    page.get_by_role(
+        "heading", name="Softproviding Core - Cockpit de datos PDA"
+    ).wait_for(state="visible")
+    operation = page.get_by_role("textbox", name="Operación PDA")
+    if operation.input_value():
+        raise ValueError("Operación PDA already selected; clear it before another batch")
+    operation.locator(
+        "xpath=following::*[@role='button' and @title='Selección múltiple'][1]"
+    ).click()
+    dialog = page.get_by_role("dialog", name="Selección múltiple para Operación PDA")
+    if dialog.get_by_role("textbox", name="Valor indiv.").first.input_value():
+        raise ValueError("Operación PDA dialog already contains values")
+    page.evaluate("(text) => navigator.clipboard.writeText(text)", "\r\n".join(codes))
+    dialog.get_by_role(
+        "button", name=re.compile(r"^Upload del portapapeles")
+    ).click()
+    dialog.get_by_role(
+        "tab", name=f"Seleccionar valores ind. ({len(codes)})"
+    ).wait_for(state="visible")
+    dialog.get_by_role("button", name="Tomar (F8)").click()
+    dialog.wait_for(state="hidden")
+    if operation.input_value() != codes[0]:
+        raise ValueError("Operación PDA selection did not return to the cockpit")
+    return len(codes)

@@ -5,9 +5,10 @@ import re
 import pytest
 
 from webgui.steps import (
-    operation_codes_from_workbooks,
+    operation_codes_from_workbook,
     select_pda_cockpit,
     set_center_and_creation_dates,
+    upload_pda_operations,
 )
 
 
@@ -52,7 +53,7 @@ def test_select_pda_cockpit_does_not_click_from_wrong_screen():
         select_pda_cockpit(Page())
 
 
-def test_set_center_and_creation_dates_uses_both_workbooks(tmp_path):
+def test_set_center_and_creation_dates_uses_only_current_workbook(tmp_path):
     from datetime import datetime
     from openpyxl import Workbook
 
@@ -67,7 +68,7 @@ def test_set_center_and_creation_dates_uses_both_workbooks(tmp_path):
         return path
 
     wa = workbook("WA.xlsx", [datetime(2026, 11, 3), datetime(2026, 11, 5)])
-    we = workbook("WE.xlsx", [datetime(2026, 11, 1), datetime(2026, 11, 4)])
+    workbook("WE.xlsx", [datetime(2026, 10, 1), datetime(2026, 12, 4)])
     events = []
 
     class Locator:
@@ -109,7 +110,7 @@ def test_set_center_and_creation_dates_uses_both_workbooks(tmp_path):
                 return Locator("Centro dialog")
             return Locator(name or role)
 
-    set_center_and_creation_dates(Page(), wa, we)
+    set_center_and_creation_dates(Page(), wa)
 
     assert events == [
         ("Softproviding Core - Cockpit de datos PDA", "wait_for", "visible"),
@@ -119,33 +120,30 @@ def test_set_center_and_creation_dates_uses_both_workbooks(tmp_path):
         ("Ir", "click"),
         ("AI09 gridcell", "click"),
         ("OK", "click"),
-        ("Fecha de creación", "fill", "01.11.2026"),
+        ("Fecha de creación", "fill", "03.11.2026"),
         ("Fecha de creación end", "fill", "05.11.2026"),
     ]
 
 
 def test_set_center_and_creation_dates_rejects_missing_input_before_browser(tmp_path):
     with pytest.raises(FileNotFoundError):
-        set_center_and_creation_dates(None, tmp_path / "WA.xlsx", tmp_path / "WE.xlsx")
+        set_center_and_creation_dates(None, tmp_path / "WA.xlsx")
 
 
 def test_set_center_and_creation_dates_rejects_empty_dates_before_browser(tmp_path):
     from openpyxl import Workbook
 
-    paths = []
-    for name in ("WA.xlsx", "WE.xlsx"):
-        path = tmp_path / name
-        wb = Workbook()
-        wb.active.append(["Fecha de creación", "Operación PDA"])
-        wb.active.append([None, 123])
-        wb.save(path)
-        paths.append(path)
+    path = tmp_path / "WA.xlsx"
+    wb = Workbook()
+    wb.active.append(["Fecha de creación", "Operación PDA"])
+    wb.active.append([None, 123])
+    wb.save(path)
 
     with pytest.raises(ValueError, match="valid Fecha de creación dates"):
-        set_center_and_creation_dates(None, *paths)
+        set_center_and_creation_dates(None, path)
 
 
-def test_operation_codes_from_workbooks_preserves_order_and_leading_zeroes(tmp_path):
+def test_operation_codes_from_workbook_keeps_each_batch_separate(tmp_path):
     from openpyxl import Workbook
 
     paths = []
@@ -158,10 +156,11 @@ def test_operation_codes_from_workbooks_preserves_order_and_leading_zeroes(tmp_p
         wb.save(path)
         paths.append(path)
 
-    assert operation_codes_from_workbooks(*paths) == ["00123", "456", "0789"]
+    assert operation_codes_from_workbook(paths[0]) == ["00123", "456"]
+    assert operation_codes_from_workbook(paths[1]) == ["456", "0789"]
 
 
-def test_operation_codes_from_workbooks_rejects_missing_or_invalid_rows(tmp_path):
+def test_operation_codes_from_workbook_rejects_missing_or_invalid_rows(tmp_path):
     from openpyxl import Workbook
 
     wa = tmp_path / "WA.xlsx"
@@ -170,7 +169,7 @@ def test_operation_codes_from_workbooks_rejects_missing_or_invalid_rows(tmp_path
     wb.active.append(["123"])
     wb.save(wa)
     with pytest.raises(FileNotFoundError):
-        operation_codes_from_workbooks(wa, tmp_path / "WE.xlsx")
+        operation_codes_from_workbook(tmp_path / "WE.xlsx")
 
     we = tmp_path / "WE.xlsx"
     wb = Workbook()
@@ -178,4 +177,121 @@ def test_operation_codes_from_workbooks_rejects_missing_or_invalid_rows(tmp_path
     wb.active.append(["not-a-code"])
     wb.save(we)
     with pytest.raises(ValueError, match="Operación PDA"):
-        operation_codes_from_workbooks(wa, we)
+        operation_codes_from_workbook(we)
+
+
+def test_upload_pda_operations_checks_count_before_f8(tmp_path):
+    from openpyxl import Workbook
+
+    path = tmp_path / "WA.xlsx"
+    wb = Workbook()
+    wb.active.append(["Operación PDA"])
+    wb.active.append(["00123"])
+    wb.active.append(["456"])
+    wb.save(path)
+    events = []
+
+    class Locator:
+        def __init__(self, name):
+            self.name = name
+
+        def wait_for(self, *, state):
+            events.append((self.name, "wait_for", state))
+
+        def input_value(self):
+            return "00123" if self.name == "operation" and ("Tomar", "click") in events else ""
+
+        def locator(self, selector):
+            assert selector == "xpath=following::*[@role='button' and @title='Selección múltiple'][1]"
+            return Locator("multiple selection")
+
+        def click(self):
+            events.append((self.name, "click"))
+
+        def get_by_role(self, role, *, name):
+            if self.name == "dialog":
+                if role == "tab":
+                    assert name == "Seleccionar valores ind. (2)"
+                    return Locator("count 2")
+                if role == "textbox":
+                    assert name == "Valor indiv."
+                    return self
+                if role == "button":
+                    assert name == "Tomar (F8)" or name.search("Upload del portapapeles")
+                    return Locator("Tomar" if name == "Tomar (F8)" else "Upload")
+            raise AssertionError((self.name, role, name))
+
+        @property
+        def first(self):
+            return self
+
+    class Page:
+        def get_by_role(self, role, *, name):
+            return Locator("dialog" if role == "dialog" else "operation" if name == "Operación PDA" else "heading")
+
+        def evaluate(self, script, payload):
+            assert script == "(text) => navigator.clipboard.writeText(text)"
+            assert payload == "00123\r\n456"
+            events.append(("clipboard", "write", 2))
+
+    assert upload_pda_operations(Page(), path) == 2
+    assert events == [
+        ("heading", "wait_for", "visible"),
+        ("multiple selection", "click"),
+        ("clipboard", "write", 2),
+        ("Upload", "click"),
+        ("count 2", "wait_for", "visible"),
+        ("Tomar", "click"),
+        ("dialog", "wait_for", "hidden"),
+    ]
+
+
+def test_upload_pda_operations_refuses_existing_selection_before_clipboard(tmp_path):
+    from openpyxl import Workbook
+
+    path = tmp_path / "WA.xlsx"
+    wb = Workbook()
+    wb.active.append(["Operación PDA"])
+    wb.active.append(["123"])
+    wb.save(path)
+
+    class Page:
+        def get_by_role(self, role, *, name):
+            assert role == "heading" or (role == "textbox" and name == "Operación PDA")
+            return self
+
+        def wait_for(self, *, state):
+            pass
+
+        def input_value(self):
+            return "already selected"
+
+    with pytest.raises(ValueError, match="already selected"):
+        upload_pda_operations(Page(), path)
+
+
+def test_upload_pda_operations_does_not_take_unverified_count(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr("webgui.steps.operation_codes_from_workbook", lambda _: ["123"])
+    page, heading, operation, dialog, cell, tab, upload, take = (Mock() for _ in range(8))
+    operation.input_value.return_value = ""
+    cell.first.input_value.return_value = ""
+    tab.wait_for.side_effect = TimeoutError("SAP did not show one value")
+
+    def page_role(role, *, name):
+        return {"heading": heading, "textbox": operation, "dialog": dialog}[role]
+
+    def dialog_role(role, *, name):
+        if role == "textbox":
+            return cell
+        if role == "tab":
+            assert name == "Seleccionar valores ind. (1)"
+            return tab
+        return upload if name.search("Upload del portapapeles") else take
+
+    page.get_by_role.side_effect = page_role
+    dialog.get_by_role.side_effect = dialog_role
+    with pytest.raises(TimeoutError, match="one value"):
+        upload_pda_operations(page, "unused")
+    take.click.assert_not_called()
