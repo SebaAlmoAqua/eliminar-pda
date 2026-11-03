@@ -83,3 +83,37 @@ def upload_pda_operations(page, workbook_path):
     if operation.input_value() != codes[0]:
         raise ValueError("Operación PDA selection did not return to the cockpit")
     return len(codes)
+
+
+def execute_pda_report(page, workbook_path):
+    """Run the selected workbook report and expand its process tree; never void."""
+    book = load_workbook_data(workbook_path)
+    codes = operation_codes_from_workbook(workbook_path)
+    if not book.date_min or not book.date_max:
+        raise ValueError("Workbook must contain valid Fecha de creación dates")
+    start = page.get_by_role("textbox", name="Fecha de creación")
+    expected_dates = tuple(
+        date.fromisoformat(value).strftime("%d.%m.%Y")
+        for value in (book.date_min, book.date_max)
+    )
+    if (
+        page.get_by_role("textbox", name="Centro Necesarios").input_value() != "AI09"
+        or page.get_by_role("textbox", name="Operación PDA").input_value() != codes[0]
+        or (start.input_value(), start.locator("xpath=following::input[1]").input_value())
+        != expected_dates
+        or page.get_by_role("button", name="Selección múltiple (activa)").count() != 1
+    ):
+        raise ValueError("SAP filters do not match the current workbook")
+
+    page.get_by_role("button", name="Ejecutar  Resaltado").click()
+    page.get_by_role("heading", name=f"{len(codes)}  Operaciones PDA").wait_for(
+        state="visible"
+    )
+    page.get_by_role("gridcell", name="Nivel 1 Comprimidos").get_by_text(
+        "Desplegar nodo"
+    ).click()
+    page.get_by_role("gridcell", name="Nivel 1 Desplegado").wait_for(
+        state="visible"
+    )
+    page.get_by_role("gridcell", name="Nivel 2").first.wait_for(state="visible")
+    return len(codes)

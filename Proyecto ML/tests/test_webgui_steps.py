@@ -5,6 +5,7 @@ import re
 import pytest
 
 from webgui.steps import (
+    execute_pda_report,
     operation_codes_from_workbook,
     select_pda_cockpit,
     set_center_and_creation_dates,
@@ -295,3 +296,50 @@ def test_upload_pda_operations_does_not_take_unverified_count(monkeypatch):
     with pytest.raises(TimeoutError, match="one value"):
         upload_pda_operations(page, "unused")
     take.click.assert_not_called()
+
+
+def test_execute_pda_report_checks_current_workbook_before_click(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr("webgui.steps.load_workbook_data", lambda _: Mock(date_min="2026-10-26", date_max="2026-10-30"))
+    monkeypatch.setattr("webgui.steps.operation_codes_from_workbook", lambda _: ["2875742659"])
+    page = Mock()
+    center, operation, start, end, execute, summary, collapsed, expanded, leaf, active = (Mock() for _ in range(10))
+    center.input_value.return_value = "AI09"
+    operation.input_value.return_value = "2875742659"
+    start.input_value.return_value = "26.10.2026"
+    end.input_value.return_value = "30.10.2026"
+    start.locator.return_value = end
+    summary.count.return_value = 1
+    leaf.count.return_value = 1
+    active.count.return_value = 1
+
+    def by_role(role, *, name):
+        if role == "textbox":
+            return {"Centro Necesarios": center, "Operación PDA": operation, "Fecha de creación": start}[name]
+        if role == "button":
+            return {"Ejecutar  Resaltado": execute, "Selección múltiple (activa)": active}[name]
+        if role == "heading":
+            assert name == "1  Operaciones PDA"
+            return summary
+        if role == "gridcell":
+            if name == "Nivel 1 Comprimidos":
+                return collapsed
+            if name == "Nivel 1 Desplegado":
+                return expanded
+            assert name == "Nivel 2"
+            return leaf
+        raise AssertionError((role, name))
+
+    page.get_by_role.side_effect = by_role
+    assert execute_pda_report(page, "WE.xlsx") == 1
+    execute.click.assert_called_once_with()
+    collapsed.get_by_text.assert_called_once_with("Desplegar nodo")
+    collapsed.get_by_text.return_value.click.assert_called_once_with()
+    expanded.wait_for.assert_called_once_with(state="visible")
+
+    operation.input_value.return_value = "WA code"
+    execute.reset_mock()
+    with pytest.raises(ValueError, match="workbook"):
+        execute_pda_report(page, "WE.xlsx")
+    execute.click.assert_not_called()
