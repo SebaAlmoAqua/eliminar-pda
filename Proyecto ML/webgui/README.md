@@ -27,4 +27,9 @@ Use agent-browser CLI/MCP for read-only control discovery; use Playwright for de
 - After selecting only the current workbook, `webgui.steps.execute_pda_report(page, workbook_path)` checks center `AI09`, the workbook's creation dates, its first PDA code, and the active multiple-selection indicator before clicking `Ejecutar`. It waits for the expected `Operaciones PDA` count and expands `Procesos → Proceso de troceado` to show individual operations.
 - The user subsequently selected WE for the current pass. In the isolated session, the WE-only report showed 1,260 operations. This is a list count, **not** a count of operations still needing annulment. Do not click `Anular` based on an estimated count or the color of screenshot icons; identify and verify the live target rows first.
 
+## Step 5 — WE annulment (partially observed)
+
+- The user specified **only operations that are not red**. Expanding the tree shows operation icons; resizing the split view exposes `Anular` in the selected operation's detail pane, not in the 1,260-row table toolbar. Verify the code belongs to the WE workbook and the detail says `Tipo de documento: WE` before acting. A green icon in the observed SAP tree used a positive SVG icon; red used a negative one.
+- Exactly one eligible WE operation, `2878769126`, was clicked with `Anular` in the authorized session. SAP showed a success message, its tree icon changed to negative/red and `Anular` disappeared. `Borrado` stayed `No`, so that field must not be treated as annulment proof. The remaining target count and safe full-list traversal are not verified; no bulk annulment is implemented or authorized by this step record alone.
+
 Later steps await the user's instructions.
