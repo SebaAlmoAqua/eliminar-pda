@@ -1,0 +1,32 @@
+# Runtime artifacts (never commit plant captures or run logs)
+captures/**
+!captures/.gitkeep
+logs/**
+!logs/.gitkeep
+
+# Local overrides / secrets
+configs/local*.yaml
+configs/local*.yml
+*.local.json
+
+# Coverage
+htmlcov/
+.coverage
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# OS / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+.idea/
+.vscode/
+
+# Agent local index/cache
+.atl/

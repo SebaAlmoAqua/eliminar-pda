@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime artifacts (never commit plant captures or run logs)
+Proyecto ML/captures/
+Proyecto ML/logs/
+Proyecto ML/tests/tmp_logs/
+archive/
+
+# Learned profiles (regenerated per machine by the bot)
+Proyecto ML/configs/color_profile.json
+Proyecto ML/configs/timing_profile.json
+
+# Production workbooks (plant data, not source)
+Automatizar-sap/**/*.xlsx
+
+# Local overrides / secrets
+.env
+*.local.json
+
+# Tool state / local indexes
+.codegraph/
+.engram/
+.rtk/
+.atl/
+
+# OS / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+.idea/
+.vscode/
+
+# Local transfer archive and nested duplicate artifact
+Proyecto-ML-transfer.zip
+Proyecto ML/Proyecto ML/

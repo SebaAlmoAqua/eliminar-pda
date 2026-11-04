@@ -1,0 +1,5 @@
+# Generated report outputs — rebuildable, not tracked (smoke run regenerates them).
+reporte.html
+reporte.xlsx
+*.tmp
+__pycache__/

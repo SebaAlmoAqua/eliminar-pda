@@ -1,0 +1,7 @@
+# Proyecto ML Level 0 runtime + offline tests (TDD: pytest suite is gate)
+pyyaml>=6.0
+openpyxl>=3.1
+pyautogui>=0.9.54
+Pillow>=10.0
+pytest>=7.0
+# optional: pytest-cov for coverage reports (not required for default gate)

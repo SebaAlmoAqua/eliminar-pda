@@ -1,0 +1,129 @@
+# SDD Configuration — Proyecto ML (monorepo)
+# Mode: hybrid (engram + openspec files)
+# Re-initialized by sdd-init on 2026-08-06
+
+schema: spec-driven
+
+context: |
+  Monorepo: PDA Void Level 0 RPA (AquaChile Magallanes) + stats + offline EDA.
+  Primary: bot/ Python RPA — rules-first, fail-closed; Excel allowlist is business truth; AI/perception never authorizes voids. Entry: bot/run_void.py; configs/; captures/; logs/.
+  reporte-stats/: WA/WE demand vs RPA throughput reports (matplotlib V2 HTML/XLSX); tested from root tests/.
+  colab/: offline EDA notebook only (no desktop control, no torch).
+  flujos/: dated flow/worklist captures; Nuevos Features/: research notebooks + knowledge base.
+  Nested Proyecto ML/configs/ is legacy nesting noise. Docs: Arquitectura.md, docs/{TDD,RUNBOOK,MIGRATION}.md.
+  Philosophy: "AI does not decide; AI only perceives." Scale: rules → classical CV → ML only with evidence.
+
+strict_tdd: true
+
+testing:
+  runner:
+    command: python -m pytest
+    framework: pytest 9.1.1
+  layers:
+    unit: true
+    integration: true
+    e2e: false
+  coverage:
+    available: true
+    installed: false  # pytest-cov not in current env; configured in pytest.ini
+    command: pytest --cov=bot --cov-report=term-missing --cov-report=html
+  quality:
+    linter: false
+    type_checker: false
+    formatter: false
+  markers:
+    - live
+    - slow
+  default_opts: -q -m "not live"
+  testpaths: tests
+  test_files: 32
+  test_count: 313
+  collection_notes: >
+    AST count 313 test_* functions across 32 files. Full collect hit 3 import errors
+    (tests.conftest name clash with hermes-agent; matplotlib missing for reporte-stats
+    renderer tests). Install pytest-cov + matplotlib + pyautogui for full green suite.
+
+packages:
+  bot:
+    role: primary RPA runtime
+    entry: bot/run_void.py
+    deps: requirements.txt  # pyyaml, openpyxl, pyautogui, Pillow, pytest
+    modules:
+      - bot/controller/{fsm,actions,allowlist}.py
+      - bot/capture/factory.py
+      - bot/color_detect.py
+      - bot/state_classifier.py
+      - bot/layout_learner.py
+      - bot/timing_profile.py
+      - bot/sap_window.py
+      - bot/logging_audit.py
+      - bot/etl_exporter.py
+      - bot/calibrate_cli.py
+  reporte-stats:
+    role: ops reporting (WA/WE demand vs voids)
+    entry: reporte-stats/reporte_stats.py
+    deps: reporte-stats/requirements.txt  # pandas, openpyxl, matplotlib
+    tests:
+      - tests/test_reporte_stats_*.py
+      - tests/test_normalize_*.py
+  colab:
+    role: offline EDA lab
+    entry: colab/pda_void_eda.ipynb
+    deps: colab/requirements-colab.txt  # pandas, Pillow, matplotlib, pyyaml, numpy
+    desktop_control: false
+  flujos:
+    role: worklist/flow capture folders (dated)
+  nuevos-features:
+    role: research notebooks + PROJECT_MEMORY + Vision-PDA-Knowledge-Base
+  nested-proyecto-ml:
+    role: legacy nesting noise (configs/ only under Proyecto ML/Proyecto ML/)
+
+rules:
+  proposal:
+    - Include rollback plan for risky plant-facing changes
+    - Never authorize voids without Excel allowlist membership
+  specs:
+    - Use Given/When/Then for scenarios
+    - Use RFC 2119 keywords (MUST, SHALL, SHOULD, MAY)
+    - Separate perception requirements from decision/controller requirements
+  design:
+    - Document fail-closed gates before Anular
+    - Prefer injectable I/O (title_fn, rect_fn, driver, screenshot_fn) for testability
+  tasks:
+    - Group by phase, use hierarchical numbering
+    - Keep tasks completable in one session
+    - max_tasks: 12
+  apply:
+    tdd: true
+    test_command: python -m pytest -q -m "not live"
+  verify:
+    test_command: python -m pytest -q -m "not live"
+    build_command: ""
+    coverage_threshold: 0
+    gates:
+      - "Tests pass (offline suite)"
+      - "Coverage >= current baseline when pytest-cov installed"
+      - "No untested production files changed without tests"
+  archive:
+    - Warn before merging destructive deltas
+    - Preserve openspec/changes/archive history
+
+phase_rules:
+  explore:
+    required: false
+  propose:
+    required: true
+  spec:
+    required: true
+    requires_ttdd: true
+  design:
+    required: true
+  tasks:
+    required: true
+    max_tasks: 12
+  apply:
+    allowed: true
+  verify:
+    required: true
+  archive:
+    required: true

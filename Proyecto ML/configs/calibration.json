@@ -1,0 +1,66 @@
+{
+  "calib_id": "seed-eda-anular-2026-07-23",
+  "source": {
+    "anular": "Automatizar-sap/eliminacion-sap/_eda_profile/anular_button_coords.json",
+    "master": "Automatizar-sap/eliminacion-sap/_eda_profile/rpa_calibration.json",
+    "note": "Seed for Proyecto ML Level 0. Re-run calibrate_cli.py on plant if DPI/layout changes."
+  },
+  "captured_at": "2026-11-03T14:53:47",
+  "label": "Anular button",
+  "method": "user hovered mouse; calibrate_cli.py",
+  "frac_xy": {
+    "fx": 0.5129,
+    "fy": 0.4222
+  },
+  "screen_xy": {
+    "x": 759,
+    "y": 304
+  },
+  "window_rel_xy": {
+    "x": 279,
+    "y": 304
+  },
+  "sap_window": {
+    "L": 480,
+    "T": 0,
+    "W": 544,
+    "H": 720
+  },
+  "window_notes": {
+    "title_contains": "Softproviding Core",
+    "process": "saplogon",
+    "layout_note": "Often split right half 960x1080; DPI 144 (1.5x). Prefer frac_xy * live window rect over fixed screen_xy.",
+    "last_rect": {
+      "L": 480,
+      "T": 0,
+      "W": 544,
+      "H": 720
+    },
+    "last_title": "Softproviding Core - Operación PDA 2878913674 - Los campos están bloqu"
+  },
+  "go_to_list_frac": {
+    "fx": 0.12,
+    "fy": 0.5
+  },
+  "list_row": {
+    "row_height_px": 32,
+    "row_height_observed": "32-64px center-to-center may vary",
+    "move_next": "Y += row_h after each row; Down alone insufficient if click reuses fixed Y",
+    "list_anchor_frac_xy": {
+      "fx": 0.1917,
+      "fy": 0.5954
+    }
+  },
+  "safety": {
+    "prefer_frac_over_screen": true,
+    "do_not_click": [
+      "Finalizar",
+      "back chevron",
+      "unrelated toolbar"
+    ]
+  },
+  "verify_screen_xy": {
+    "x": 759,
+    "y": 303
+  }
+}

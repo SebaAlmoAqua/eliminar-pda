@@ -1,0 +1,8 @@
+# Offline Colab / local EDA only — Phase 1.
+# no torch / no YOLO / no ultralytics / no onnxruntime / no transformers
+pandas>=2.0
+Pillow>=10.0
+matplotlib>=3.7
+pyyaml>=6.0
+# optional convenience
+numpy>=1.24

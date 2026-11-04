@@ -1,0 +1,25 @@
+# Advisory-only export stub from offline EDA.
+# MUST NOT replace Excel WA/WE allowlist.
+# MUST NOT enable Level 1/2 production CV by itself.
+#
+# Bot may load these notes offline; void authority remains Excel + FSM gates.
+
+schema: thresholds_advisory_v0
+status: stub
+authority: advisory_only
+excel_allowlist_remains_source_of_truth: true
+level1_production_cv: out_of_scope
+
+notes:
+  - Populate confidence_floor suggestions only after labeled capture review.
+  - Red/green feasibility is observational — never authorizes Anular.
+
+suggested:
+  confidence_floor: null
+  row_h_px: null
+  color_skip_enabled: false
+
+feasibility:
+  red_green_heuristic: unknown
+  title_parse: reliable_when_detail_open
+  frac_anular: use_calibration_json

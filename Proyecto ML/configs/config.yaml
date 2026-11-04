@@ -1,0 +1,85 @@
+# Level 0 PDA void controller — external knobs (no business secrets).
+# Paths are relative to repo root (parent of "Proyecto ML/") unless absolute.
+
+config_id: proyecto-ml-level0-v1
+
+controller:
+  batch_size: 15          # pause for human re-anchor after N voids/attempts
+  row_h: 32               # Y offset per row (px); observed 32–64
+  retries: 2              # open-detail nudge only (not Anular storms)
+  confidence_floor: 0.0   # Level 0 stub; raise when perception lands
+  capture_enabled: true
+  capture_required: true  # write fail / tiny PNG → STOP before Anular
+  nav_mode: y_offset      # not Down-default
+  # anchor_is_row0: mouse on first green row to void (RUNBOOK default)
+  # legacy_skip_anchor: first void at anchor + 1*row_h (old deploy)
+  row_index_mode: anchor_is_row0
+  auto_scroll: true          # auto Page Down between batches
+  scroll_max: 5              # max auto-scrolls before stopping
+  recovery_enabled: true     # skip non-voidable PDAs instead of stopping
+
+paths:
+  # Auto-detect WA/WE files in this directory by reading Tipo de documento column.
+  # Drop any .xlsx files here — the bot classifies them as WA or WE automatically.
+  wa_we_dir: Automatizar-sap/eliminacion-sap
+  # Individual paths below are fallbacks when wa_we_dir is not set.
+  wa: Automatizar-sap/eliminacion-sap/WA(salida) primero.xlsx
+  we: Automatizar-sap/eliminacion-sap/WE(entrada).xlsx
+  calibration: Proyecto ML/configs/calibration.json
+  captures: Proyecto ML/captures
+  logs: Proyecto ML/logs
+  # Optional read-only seed images for Colab / offline checks
+  seed_captures: Automatizar-sap/eliminacion-sap/_eda_profile/iter
+
+sap:
+  title_must_contain: Softproviding Core
+  detail_title_substr: "Operación PDA"
+  process_hint: saplogon
+  go_to_list_frac:
+    fx: 0.12
+    fy: 0.50
+  popup_keywords:
+    - confirm
+    - anular
+    - si
+    - warning
+    - aviso
+    - mensaje
+
+# Level 0: no real color gate. mode=pass_through | skip_red_stub (future)
+color_stub:
+  mode: pass_through
+  note: "Red skip is SHOULD when detector exists; perception never authorizes void."
+
+# Level 0 color detection — pixel sample + learned thresholds
+color_detection:
+  enabled: true             # enable color detection in production
+  learn_mode: true
+  sample_x_frac: 0.5573    # OP column, default = anular frac_xy.fx
+  thresholds:
+    red_r_min: 150
+    green_g_max: 100
+    blue_b_max: 100
+    green_g_min: 100
+    red_r_max: 100
+  profile_path: Proyecto ML/configs/color_profile.json
+
+timing:
+  after_select_s: 0.3
+  after_dblclick_s: 1.2
+  after_anular_s: 2.5
+  after_enter_s: 1.0
+  after_go_to_list_s: 0.5
+
+# Adaptive timing — learn SAP response times per operation and adjust waits
+adaptive_timing:
+  enabled: true
+  default_wait: 0.5
+  min_wait_s: 0.1
+  max_wait_s: 5.0
+  profile_path: Proyecto ML/configs/timing_profile.json
+
+etl:
+  enabled: false
+  endpoint_url: ""
+  timeout: 10

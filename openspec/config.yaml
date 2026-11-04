@@ -1,0 +1,55 @@
+schema: spec-driven
+
+context: |
+  Workspace: Eliminar-pda; root OpenSpec governs the whole transfer workspace.
+  Proyecto ML: Python PDA void automation for Softproviding Core with Excel allowlists, a deterministic FSM, UI perception, and audit/capture paths.
+  Automatizar-sap: transfer input workbooks only; no executable project marker or test runner detected.
+  Existing Proyecto ML/openspec is separate, protected historical state and is not modified by this bootstrap.
+
+strict_tdd: false
+strict_tdd_source: no explicit workspace-wide test command covers every in-scope project
+
+projects:
+  - path: "Proyecto ML"
+    stack: "Python; pytest; PyYAML, openpyxl, Pillow, pyautogui"
+    test_command: 'python -m pytest "Proyecto ML/tests" -q'
+    framework: pytest
+    test_layers:
+      unit: "offline tests under tests/"
+      integration: "offline temporary-file and mocked runner tests under tests/"
+      e2e: "no dedicated E2E runner; live SAP checks are opt-in"
+    coverage_command: 'python -m pytest "Proyecto ML/tests" -q --cov=bot --cov-report=term-missing --cov-report=html'
+    quality:
+      linter: null
+      type_checker: null
+      formatter: null
+
+testing:
+  workspace_test_command: null
+  strict_tdd: false
+  capability_status: "Configured pytest and pytest-cov are unavailable on the probed python interpreter; no test execution was authorized for this bootstrap."
+  note: "pytest.ini has default --cov addopts; if pytest is installed without pytest-cov, use --override-ini=addopts= after validating the interpreter."
+  transfer_inputs:
+    path: "Automatizar-sap/eliminacion-sap"
+    type: "Excel workbooks; no project-local test command detected"
+
+rules:
+  proposal:
+    - Identify whether a change affects live SAP actions or Excel source-of-truth and include a rollback plan when it does.
+  specs:
+    - State observable Given/When/Then scenarios and preserve fail-closed safety boundaries.
+  design:
+    - Keep perception separate from allowlist authorization and controller policy.
+  tasks:
+    - Group implementation and checks into bounded, independently verifiable tasks.
+  apply:
+    guidelines:
+      - Preserve existing project patterns and do not execute SAP or change input workbooks without explicit authorization.
+    tdd: false
+    test_command: ""
+  verify:
+    test_command: ""
+    build_command: ""
+    coverage_threshold: 0
+  archive:
+    - Preserve the archive audit trail and warn before destructive delta merges.
