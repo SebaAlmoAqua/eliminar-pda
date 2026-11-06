@@ -119,12 +119,14 @@ def execute_pda_report(page, workbook_path):
     return len(codes)
 
 
-def annul_we_operation(page, allowed_codes, code):
-    """Annul exactly one verified green WE detail; never retry an uncertain click."""
+def annul_pda_operation(page, allowed_codes, code, doc_type):
+    """Annul exactly one verified green PDA detail of doc_type; never retry an uncertain click."""
+    if doc_type not in ("WA", "WE"):
+        raise ValueError(f"Unsupported document type: {doc_type!r}")
     if code not in allowed_codes or not re.match(
         rf"^Softproviding Core - Operación PDA {re.escape(code)} - ", page.title()
     ):
-        raise ValueError("Selected PDA is not the requested WE operation")
+        raise ValueError("Selected PDA is not the requested operation")
     icon = """code => {const b=[...document.querySelectorAll('[role="button"]')]
         .find(x=>x.textContent?.trim()===code);
         return b?.closest('tr')?.cells[0]?.querySelector('svg use')
@@ -135,12 +137,12 @@ def annul_we_operation(page, allowed_codes, code):
         return [value('Operación PDA :'),value('Tipo de documento :')]}"""
     if (
         page.evaluate(icon, code) != "#_SAPGUI-icons_1_s_b_bokd"
-        or page.evaluate(detail) != [code, "WE"]
+        or page.evaluate(detail) != [code, doc_type]
     ):
-        raise ValueError("WE PDA detail or green status could not be verified")
+        raise ValueError("PDA detail or green status could not be verified")
     button = page.get_by_role("button", name="Anular", exact=True)
     if button.count() != 1 or not button.is_enabled():
-        raise ValueError("Anular is not available for the selected WE PDA")
+        raise ValueError("Anular is not available for the selected PDA")
     button.click()
     page.wait_for_function(
         """code => {const b=[...document.querySelectorAll('[role="button"]')]

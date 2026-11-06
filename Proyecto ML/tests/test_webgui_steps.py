@@ -5,7 +5,7 @@ import re
 import pytest
 
 from webgui.steps import (
-    annul_we_operation,
+    annul_pda_operation,
     execute_pda_report,
     operation_codes_from_workbook,
     select_pda_cockpit,
@@ -346,7 +346,7 @@ def test_execute_pda_report_checks_current_workbook_before_click(monkeypatch):
     execute.click.assert_not_called()
 
 
-def test_annul_we_operation_checks_identity_and_color_before_one_click():
+def test_annul_pda_operation_checks_identity_and_color_before_one_click():
     from unittest.mock import Mock
 
     code = "2878848204"
@@ -357,9 +357,36 @@ def test_annul_we_operation_checks_identity_and_color_before_one_click():
     page.title.return_value = f"Softproviding Core - Operación PDA {code} - Los campos están bloqu"
     page.evaluate.side_effect = ["#_SAPGUI-icons_1_s_b_bokd", [code, "WE"]]
 
-    annul_we_operation(page, {code}, code)
+    annul_pda_operation(page, {code}, code, "WE")
     button.click.assert_called_once_with()
     page.wait_for_function.assert_called_once()
+
+
+def test_annul_pda_operation_annuls_wa_when_detail_matches():
+    from unittest.mock import Mock
+
+    code = "2878848204"
+    page = Mock()
+    button = page.get_by_role.return_value
+    button.count.return_value = 1
+    button.is_enabled.return_value = True
+    page.title.return_value = f"Softproviding Core - Operación PDA {code} - Los campos están bloqu"
+    page.evaluate.side_effect = ["#_SAPGUI-icons_1_s_b_bokd", [code, "WA"]]
+
+    annul_pda_operation(page, {code}, code, "WA")
+    button.click.assert_called_once_with()
+    page.wait_for_function.assert_called_once()
+
+
+def test_annul_pda_operation_refuses_unknown_document_type():
+    from unittest.mock import Mock
+
+    page = Mock()
+    with pytest.raises(ValueError, match="document type"):
+        annul_pda_operation(page, {"123"}, "123", "XX")
+    page.title.assert_not_called()
+    page.evaluate.assert_not_called()
+    page.get_by_role.return_value.click.assert_not_called()
 
 
 @pytest.mark.parametrize("allowed,icon,detail", [
@@ -368,18 +395,18 @@ def test_annul_we_operation_checks_identity_and_color_before_one_click():
     ({"123"}, "#_SAPGUI-icons_1_s_b_bokd", ["other", "WE"]),
     ({"123"}, "#_SAPGUI-icons_1_s_b_bokd", ["123", "WA"]),
 ])
-def test_annul_we_operation_refuses_unverified_target(allowed, icon, detail):
+def test_annul_pda_operation_refuses_unverified_target(allowed, icon, detail):
     from unittest.mock import Mock
 
     page = Mock()
     page.title.return_value = "Softproviding Core - Operación PDA 123 - Los campos están bloqu"
     page.evaluate.side_effect = [icon, detail]
     with pytest.raises(ValueError):
-        annul_we_operation(page, allowed, "123")
+        annul_pda_operation(page, allowed, "123", "WE")
     page.get_by_role.return_value.click.assert_not_called()
 
 
-def test_annul_we_operation_never_retries_unknown_outcome():
+def test_annul_pda_operation_never_retries_unknown_outcome():
     from unittest.mock import Mock
 
     page = Mock()
@@ -390,12 +417,12 @@ def test_annul_we_operation_never_retries_unknown_outcome():
     button.is_enabled.return_value = True
     page.wait_for_function.side_effect = TimeoutError("uncertain result")
     with pytest.raises(TimeoutError, match="uncertain result"):
-        annul_we_operation(page, {"123"}, "123")
+        annul_pda_operation(page, {"123"}, "123", "WE")
     button.click.assert_called_once_with()
 
 
 @pytest.mark.parametrize("count,enabled", [(0, True), (2, True), (1, False)])
-def test_annul_we_operation_requires_available_button(count, enabled):
+def test_annul_pda_operation_requires_available_button(count, enabled):
     from unittest.mock import Mock
 
     page = Mock()
@@ -405,6 +432,6 @@ def test_annul_we_operation_requires_available_button(count, enabled):
     button.count.return_value = count
     button.is_enabled.return_value = enabled
     with pytest.raises(ValueError, match="not available"):
-        annul_we_operation(page, {"123"}, "123")
+        annul_pda_operation(page, {"123"}, "123", "WE")
     button.click.assert_not_called()
     page.wait_for_function.assert_not_called()
