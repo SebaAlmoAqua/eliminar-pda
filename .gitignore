@@ -41,3 +41,6 @@ Desktop.ini
 # Local transfer archive and nested duplicate artifact
 Proyecto-ML-transfer.zip
 Proyecto ML/Proyecto ML/
+
+# Expanded package staging (regenerate with empaquetar.ps1; the zip is tracked)
+dist/Eliminar-PDA/
