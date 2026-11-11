@@ -1,37 +1,158 @@
-# SAP WebGUI workflow
+# SAP WebGUI PDA annulment — full flow
 
-This is a separate, incremental browser path. The existing `bot/` automation remains unchanged. Add only steps the user has supplied and verified; never infer a later SAP action from a screenshot of an earlier screen.
+This folder documents and implements the browser path for annulling SAP PDA operations (`WA` or `WE`) delivered one workbook at a time. The existing `bot/` automation remains unchanged. Add only steps the user has supplied and verified; never infer a later SAP action from a screenshot of an earlier screen.
 
-## Step 1 — Select the PDA cockpit
+## Entry points
 
-- Starting screen: `Softproviding Core - Cockpit de datos de proceso`.
-- Select the radio `Cockpit de datos PDA` under `Área`.
-- Expected screen: `Softproviding Core - Cockpit de datos PDA`.
-- Implementation: `webgui.steps.select_pda_cockpit(page)` accepts an already authenticated Playwright page; it does not log in, run the report, load a PDA, or click `Anular`.
+| Entry points | Where |
+| --- | --- |
+| Batch runner (prepare + annul) | `Automatizar-sap/eliminacion-sap/sap_annul_batch.py` |
+| Reusable step helpers | `webgui.steps.select_pda_cockpit`, `set_center_and_creation_dates`, `operation_codes_from_workbook`, `upload_pda_operations`, `execute_pda_report`, `annul_pda_operation` |
+| Workbook reader (dates/type) | `bot/controller/allowlist.py` → `load_workbook_data` |
 
-Use agent-browser CLI/MCP for read-only control discovery; use Playwright for deterministic code and offline tests. Do not store SAP credentials, cookies, or captured production data in this folder.
+One run = one workbook. Never mix `WA` and `WE` in the same upload; the runner rejects a mixed or unknown `Tipo de documento`.
+
+## Run (one command)
+
+Deliver the workbook to `Automatizar-sap/eliminacion-sap/` and run:
+
+```powershell
+$env:PYTHONIOENCODING = "utf-8"
+.\.venv\Scripts\python.exe "Automatizar-sap\eliminacion-sap\sap_annul_batch.py" "<workbook>" --session <agent-browser session>
+```
+
+Add `--dry-run` to prepare the report and read the full tree without annulling.
+
+### GUI
+
+Double-click `Automatizar-sap/eliminacion-sap/Eliminar-PDA.bat` (or run `sap_annul_gui.py`). Pick the WA or WE file and it shows `Tipo · N operaciones · rango de fechas`; `Ejecutar` starts the same runner and streams its log. The status line reports the selected file, `Esperando login en SAP`, preparation steps, `Anulando N/M`, and the final result. `Solo verificar (--dry-run)` is checked by default; uncheck it to annul for real. `Cancelar` stops the run (already-annulled operations stay saved and the next preflight re-reads the tree), and `Abrir log` opens `%TEMP%\sap_annul\<slug>.log`. Startup, reader-thread and Tk callback errors surface as a dialog and a log line instead of disappearing.
+
+
+If the active tab already shows this workbook's report, the script uses it. Otherwise it prepares the cockpit by itself:
+
+1. Navigates to the PDA cockpit from the report, the selection screen, or SAP Easy Access (SAP logo → favorite `Cockpit de datos de proceso` → radio `Cockpit de datos PDA`).
+2. Sets `Centro Necesarios` to `AI09`.
+3. Clears a leftover `Operación PDA` selection, if any.
+4. Uploads the workbook codes and verifies the exact count on `Seleccionar valores ind. (N)`.
+5. Fills both creation dates by id from the workbook and presses `Ejecutar`.
+6. Expands `Proceso de troceado`.
+7. Runs the complete preflight inventory and annuls in tree order.
+
+The code count and the creation-date range are read from each workbook; nothing is fixed to 265 operations or to `04.11.2026 .. 06.11.2026`. The report heading `N  Operaciones PDA` must match the workbook count, and both dates are the workbook's own min and max.
+
+No credentials are stored. If the agent-browser session has no live browser, the command opens a headed window at the SAP URL and waits for a manual login (`--login-timeout`, default 900 s); once the logon screen is gone it continues by itself. If the session is already logged in, there is no wait. Steps 1–6 below describe the same sequence manually, for reference and troubleshooting.
+
+## Prerequisites
+
+- A SAP WebGUI tab already authenticated at `.../sap/bc/gui/sap/its/webgui?sap-client=300&sap-language=ES`.
+- Exactly **one** open tab matching `sap-client=300`. The runner refuses otherwise.
+- `agent-browser` session name for that tab (used to resolve the CDP URL), or `--cdp` / `SAP_CDP_URL`.
+- Working directory with the project venv; `openpyxl` and Playwright installed.
+
+## Step 1 — Reach the PDA cockpit
+
+From SAP Easy Access, double-click the favorite row `Cockpit de datos de proceso` (row 1 of `tree#C105-mrss-cont-none-...`). It opens `Softproviding Core - Cockpit de datos de proceso`.
+
+Then select the radio `Cockpit de datos PDA` under `Área`, or call `webgui.steps.select_pda_cockpit(page)`. Expected screen: `Softproviding Core - Cockpit de datos PDA`.
+
+Do not climb through `{/SPDGS/DP_RUNTIME} Iniciar proceso DPS`: that only opens the DPS scenario tree, not the cockpit.
 
 ## Step 2 — Center and creation dates
 
-- On the PDA cockpit screen, type `AI` in `Centro`, open its value-help dialog with F4, filter for `AI09`, and confirm the matching center. Then find the `Fecha de creación` fields under `Fecha`.
-- Set its two inputs to the earliest and latest `Fecha de creación` dates from the current workbook, formatted `DD.MM.YYYY` for SAP. A missing or undated workbook stops before changing the browser.
-- Call `webgui.steps.set_center_and_creation_dates(page, workbook_path)` with an authenticated page. Use WA for this pass; only after the entire WA process is completed may the same flow be repeated for WE. This does not press `Ejecutar` or `Anular`.
+- `Centro Necesarios` = `AI09` (field `M0:46:::1:34`). The center sticks; it does not need to be re-typed once set.
+- `Fecha de creación del registro` (two fields, `M0:46:::22:34` and `M0:46:::22:59`) = the workbook's earliest and latest `Fecha de creación`, formatted `DD.MM.YYYY`.
+- Fill the dates **immediately before** `Ejecutar`, by exact element id. The value-help/role-based path (`get_by_role("textbox", name="Fecha de creación")`) resolves to the right field but its value does not persist to `Ejecutar`; observed as `09.11.2026` + empty. Verified working sequence: `page.locator("#M0:46:::22:34").fill(start)` / `#M0:46:::22:59` → `Ejecutar`.
+- `webgui.steps.set_center_and_creation_dates(page, workbook)` implements the intended pair; when it leaves the fields stale, refill them by id as above before running.
 
-## Step 3 — PDA operation codes
+## Step 3 — Clear any leftover multiple selection
 
-- `webgui.steps.operation_codes_from_workbook(workbook_path)` reads only the current file's `Operación PDA` column, preserving leading zeroes and unique order; it rejects missing files, missing columns and invalid rows. The supplied WA has 1,260 distinct valid codes; **do not include WE in this pass**.
-- `webgui.steps.upload_pda_operations(page, workbook_path)` requires an empty cockpit selection, opens its multiple-selection dialog, writes the codes to the clipboard, uploads them, verifies the exact count on `Seleccionar valores ind. (N)`, and presses `Tomar (F8)` to return. The isolated session showed WA count 1,260 before F8. This does not press the cockpit's `Ejecutar` or `Anular`.
+`Operación PDA` (`M0:46:::2:34`) is a multi-value field. A previous run can leave hundreds of stale values (observed: 264 values from the WA pass).
 
-## Step 4 — Execute and expand the process tree
+1. Open the dialog with the field's selection button `M0:46:::2:78` (title `Selección múltiple`; `Selección múltiple (activa)` means values are already loaded).
+2. Confirm the dialog heading is `Selección múltiple para Operación PDA`. Clicking the wrong row (for example `Grupo de documentos`) opens the wrong dialog — close it with `[title="Cerrar"]` and retry.
+3. Clear all with `M1:48::btn[16]` (`Borrar selec.(todo)`), then confirm `M1:48::btn[8]` (`Tomar`, F8).
+4. Verify the tab collapses to `Seleccionar valores ind.` with no count, and `M0:46:::2:34` is empty.
 
-- After selecting only the current workbook, `webgui.steps.execute_pda_report(page, workbook_path)` checks center `AI09`, the workbook's creation dates, its first PDA code, and the active multiple-selection indicator before clicking `Ejecutar`. It waits for the expected `Operaciones PDA` count and expands `Procesos → Proceso de troceado` to show individual operations.
-- The user subsequently selected WE for the current pass. In the isolated session, the WE-only report showed 1,260 operations. This is a list count, **not** a count of operations still needing annulment. Do not click `Anular` based on an estimated count or the color of screenshot icons; identify and verify the live target rows first.
+## Step 4 — Upload the workbook codes
 
-## Step 5 — WE annulment (partially observed)
+1. `webgui.steps.operation_codes_from_workbook(path)` returns the file's distinct `Operación PDA` codes in order, preserving leading zeroes.
+2. Open the `Operación PDA` multiple-selection dialog (`M0:46:::2:78`).
+3. Write the codes to the clipboard (`\r\n`-joined) and click the clipboard upload `M1:48::btn[24]`.
+4. Wait for the tab label `Seleccionar valores ind. (N)` with exactly `N` = workbook code count. A different count means a stale selection was not cleared.
+5. Confirm with `Tomar (F8)` (`M1:48::btn[8]`); the field shows one code and the button title becomes `Selección múltiple (activa)`.
 
-- The user specified **only operations that are not red**. Expanding the tree shows operation icons; resizing the split view exposes `Anular` in the selected operation's detail pane, not in the 1,260-row table toolbar. Verify the code belongs to the WE workbook and the detail says `Tipo de documento: WE` before acting. A green icon in the observed SAP tree used a positive SVG icon; red used a negative one.
-- Exactly one eligible WE operation, `2878769126`, was clicked with `Anular` in the authorized session. SAP showed a success message, its tree icon changed to negative/red and `Anular` disappeared. `Borrado` stayed `No`, so that field must not be treated as annulment proof. The remaining target count and safe full-list traversal are not verified; no bulk annulment is implemented or authorized by this step record alone.
-- SAP's custom scrollbar does move through the tree, but a read-only PageDown sweep covered only 1,256 of the 1,260 WE workbook codes. Do not treat the partial green count as the total or use that sweep to drive bulk annulment.
-- `webgui.steps.annul_pda_operation(page, allowed_codes, code, doc_type)` handles **one** already-open detail. `doc_type` is `"WA"` or `"WE"` and must be passed explicitly; any other value raises before touching the page. It checks workbook membership, title/code, green tree icon, the matching document type and available `Anular` button before a single click; it waits for a matching success message, red icon and vanished button. An unknown outcome must stop the caller without retrying. The caller must scroll the detail table to the top before this check and separately navigate to the next operation. No complete batch traversal is implemented here.
+`webgui.steps.upload_pda_operations(page, workbook)` performs steps 2–5 and refuses a non-empty cockpit selection, so Step 3 must run first when the screen was reused.
 
-Later steps await the user's instructions.
+## Step 5 — Execute the report and expand the tree
+
+- Refill the two creation dates by id (Step 2), then press `Ejecutar` (`get_by_role("button", name=/^Ejecutar/)`).
+- Wait for the heading `N  Operaciones PDA` (note the non-breaking space) matching the workbook count. Observed: `265  Operaciones PDA` for both files.
+- Expand `Proceso de troceado`: click the `Desplegar nodo` span of its `[role="row"]`, not `Nivel 1 Comprimidos` (a locator that no longer resolves on this screen). `webgui.steps.execute_pda_report` performs the equivalent clicks and waits for `Nivel 1 Desplegado`.
+- The operation tree is discovered at runtime; it is not a fixed id. This session it was `tree#C145` for WE (the WA report used a different id). The tree must expose a `_vscroll` sibling — that is how the runner finds it.
+
+## Step 6 — Annul with the batch runner
+
+```powershell
+$env:SAP_CDP_URL = (agent-browser --session <session> get cdp-url | Select-Object -Last 1)
+$env:PYTHONIOENCODING = "utf-8"
+.\.venv\Scripts\python.exe "Automatizar-sap\eliminacion-sap\sap_annul_batch.py" "Automatizar-sap\eliminacion-sap\WE 25-26-27.xlsx" --session <session>
+```
+
+Add `--dry-run` for a read-only preflight (full inventory, no clicks). Expected preflight lines: `tree=... operations=N`, `complete preflight inventory: N / N`, `starting: red=..., green=...`.
+
+What the runner does:
+
+1. Reads the workbook, derives `WA`/`WE`, the codes and the creation-date range; rejects mixed, duplicate or empty input.
+2. Resolves the CDP URL, requires exactly one `sap-client=300` tab, and discovers the operation tree and its scrollbar.
+3. If no report is open, or the open report does not contain every workbook code, prepares the cockpit and re-runs the report (see Run above).
+4. Reads the **complete** tree top-to-bottom before any click and fails if any workbook code is missing.
+5. Walks the tree in observed order (top to bottom) and, per code: positions the row, asserts the icon is green, opens the detail by double-clicking the operation button, waits for the detail title `... Operación PDA <code> - ...`, asserts `Anular` exists and the tree icon is still green, then clicks `Anular` once.
+6. Postcondition: red icon (`#_SAPGUI-icons_1_s_b_bokd` → `#_SAPGUI-icons_1_s_b_ston`) **and** `Anular` absent. The `Con éxito` message is not required.
+7. Any uncertain result (click issued, postcondition unproven) is recorded in `uncertain` and stops the run with no retry. A click that provably did nothing (still green, `Anular` still present) is re-issued once — that is a no-op, not an uncertain annulment.
+8. Final pass re-reads the full tree and fails if any workbook code is not red.
+
+RESB message errors are expected and harmless: "ese error da igual, lo importante es poder anular".
+
+## Safety rules (non-negotiable)
+
+- Verify each operation before exactly one annulment click.
+- Never retry an uncertain result.
+- Never bypass WDAC/FortiEDR or the browser session.
+- Annul in observed tree order; no reordering, no parallelism.
+- Never use `Finalizar`; the SAP logo (`cuaheader-logo`) returns to SAP Easy Access safely.
+- Do not treat `Borrado = No` as annulment proof; it stays `No` after a successful annulment.
+
+## State and logs
+
+Per workbook, under `%TEMP%\sap_annul\`:
+
+- `<slug>.state.json` — `done` (code → `annulled` / `already_red`) and `uncertain`.
+- `<slug>.log` — timestamped run log.
+
+Resume is per file: re-running the same workbook skips codes already `annulled`. A non-empty `uncertain` list stops the run until reviewed by hand.
+
+## Tree traversal notes
+
+- The tree is virtualized: only rows with `getBoundingClientRect().height > 0` exist. 49–51 operation buttons are in the DOM at once for 265 operations.
+- Positioning uses absolute proportional thumb drags plus a bounded keyboard sweep.
+- Inventory sweep uses `PageDown`, not track clicks: repeated track clicks skipped rows on `tree#C145` (partial reads). A `PageDown` sweep reads **265/265 in 33 presses**, +8 rows per press.
+- Operation nodes are the 10-digit buttons whose id contains `&Hierarchy#i`; material numbers use column ids like `C          5#i`. `operation_rows` filters on the hierarchy discriminator and falls back to all 10-digit nodes only if the layout differs.
+- After acting, the detail view can re-render the tree; always re-position before re-reading an icon.
+
+## Gotchas
+
+- **Encoding**: accented literals passed through PowerShell heredocs get mangled (`Operación` → `Operaci?n`), producing false locator timeouts. Run scripts from UTF-8 files with `$env:PYTHONIOENCODING = "utf-8"`.
+- `get_by_role("button", name=<code>, exact=True)` must match exactly one element; a second match (table cell + tree) stops the preflight.
+- `Atrás (F3)` does nothing on the report/detail screen; use the SAP logo to return to Easy Access.
+- The report heading contains a non-breaking space: match `265\u00a0Operaciones PDA`, not a plain space.
+
+## Verified evidence
+
+- `WA 25-26-27.xlsx`: `FINAL: 265/265 red; annulled=264; already_red=1; uncertain=0`. One `RETRY-CLICK` (`2884320252`) proven a no-op.
+- `WE 25-26-27.xlsx`: `265 codes, type=WE`; report `265  Operaciones PDA`; `FINAL: 265/265 red; annulled=265; already_red=0; uncertain=0`. A follow-up dry-run re-read the whole tree: `265/265 present, 0 green`.
+- `2026-11-10` — automatic preparation and login wait, live: session at `Entrada al sistema`; the command logged `SAP login required: log in in the opened window (waiting up to 900s)`, detected the manual login (`login detected; continuing`), set `AI09`, uploaded `265` codes, filled `04.11.2026 .. 06.11.2026`, ran `Ejecutar`, expanded `Proceso de troceado` and read `complete preflight inventory: 265 / 265`, `starting: red=265, green=0`. Read-only `--dry-run`; no annulment clicks. A second run with the session dead opened a headed window by itself and waited for the login.
+
+## Archived batch runner
+
+- `sap_we_batch_223-224_2026-11-06.py.backup` is a byte-for-byte, SHA-256-verified backup of the temporary Playwright runner that completed the separate 272-code WE 223-224 report. It is an archive, not a maintained entry point; `sap_annul_batch.py` replaces it.
+- The snapshot hard-codes absolute paths, CDP port, SAP element ids and two operation codes. Do not execute it unchanged. It can issue irreversible SAP annulments if executed.
