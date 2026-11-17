@@ -19,9 +19,14 @@ The workbook must be WA-only or WE-only (column "Tipo de documento"); the type a
 the creation dates are read from the file, never passed by hand. The tree and the
 "Anular" button are discovered at runtime.
 
-Safety, unchanged from the 2026-11 WA/WE runs: complete preflight inventory, one
-guarded click per operation, an uncertain result is never retried, and the accepted
-postcondition is red icon + "Anular" absent. RESB message errors are expected.
+Safety, unchanged from the 2026-11 WA/WE runs: one guarded click per operation and
+the accepted postcondition is red icon + "Anular" absent. The tree is read completely
+before clicking. A workbook code the tree does not show is skipped: if the saved state
+already proves it was annulled, it is counted with the rest; otherwise the skip is
+listed in an ALERT log line and the other codes still run. An uncertain result is
+never retried blindly: the next run reconciles it against the live tree first (red =
+counted as annulled, green = the normal guarded click). RESB message errors are
+expected.
 
 State and log live in %TEMP%\\sap_annul\\<workbook-slug>.state.json and .log, so
 each delivered file resumes independently.
@@ -234,6 +239,7 @@ def load_state(path):
         state = {"done": {}, "uncertain": []}
     state.setdefault("done", {})
     state.setdefault("uncertain", [])
+    state.setdefault("missing", [])
     return state
 
 
@@ -242,6 +248,33 @@ def save_state(path, state):
     with open(temporary, "w", encoding="utf-8") as stream:
         json.dump(state, stream, indent=2)
     os.replace(temporary, path)
+
+
+def resolve_uncertain(state, initial):
+    """Clear a prior uncertain result from the live tree; this function never clicks.
+
+    Red means the earlier click landed, so the code counts as annulled. Green means
+    it was never annulled and the normal guarded loop handles it. Any other state is
+    left for a human. Validation runs first, so a bad entry changes nothing.
+    """
+    resolved = []
+    remaining = []
+    for entry in state["uncertain"]:
+        code = entry["code"]
+        status = initial.get(code)
+        if status == RED:
+            state["done"][code] = "annulled"
+            resolved.append(code)
+            log("uncertain %s resolved: live tree is red; counted as annulled" % code)
+        elif status == GREEN:
+            resolved.append(code)
+            log("uncertain %s resolved: live tree is green; the guarded loop will annul it" % code)
+        else:
+            remaining.append(entry)
+            log("ALERT: uncertain %s is not in the live tree (%s); skipped, review manually"
+                % (code, status))
+    state["uncertain"] = remaining
+    return resolved
 
 
 def session_running(session):
@@ -476,7 +509,7 @@ def drag_to(page, tree, target_top):
 
 
 def read_all(page, tree, expected):
-    """Scan the virtual tree top to bottom; return (full tree order, {code: icon})."""
+    """Scan the virtual tree top to bottom; return (tree order, {code: icon}, missing codes)."""
     order, icons, seen = [], {}, set()
 
     def collect():
@@ -508,11 +541,27 @@ def read_all(page, tree, expected):
         if stale >= 2:
             break
 
-    missing = sorted(set(expected) - seen)
-    if missing:
-        raise RuntimeError("Incomplete tree inventory: %s of %s codes not found (first: %s)"
-                           % (len(missing), len(expected), missing[:5]))
-    return order, icons
+    return order, icons, sorted(set(expected) - seen)
+
+
+def split_missing(missing, done):
+    """Separate absent codes we already annulled from codes the tree never showed."""
+    known = set(done)
+    absent_done = sorted(code for code in missing if code in known)
+    absent_unknown = sorted(code for code in missing if code not in known)
+    return absent_done, absent_unknown
+
+
+def read_settled(page, tree, expected, done, attempts=3, pause=3):
+    """Rescan while the virtual tree is still rendering and never-annulled codes are missing."""
+    for attempt in range(1, attempts + 1):
+        order, icons, missing = read_all(page, tree, expected)
+        unknown = [code for code in missing if code not in done]
+        if not unknown or attempt == attempts:
+            return order, icons, missing
+        log("prepare: %s codes still not rendered; rescanning (%s/%s)"
+            % (len(unknown), attempt, attempts))
+        page.wait_for_timeout(pause * 1000)
 
 
 def position_code(page, tree, order, code):
@@ -649,7 +698,8 @@ def main(argv=None):
     log("state=%s" % state_file)
     state = load_state(state_file)
     if state["uncertain"]:
-        raise RuntimeError("Unresolved uncertain prior result: %s" % state["uncertain"])
+        log("prior uncertain result pending: %s (reconciled against the live tree below)"
+            % [entry["code"] for entry in state["uncertain"]])
     expected = set(codes)
 
     with sync_playwright() as playwright:
@@ -659,35 +709,59 @@ def main(argv=None):
 
         tree = discover_tree_or_none(page)
         order = initial = None
-        if tree:
+        missing = []
+        if tree and state["uncertain"]:
+            log("prepare: prior uncertain result, re-running the report for a fresh tree")
+        elif tree:
             try:
-                order, initial = read_all(page, tree, expected)
+                order, initial, missing = read_all(page, tree, expected)
             except RuntimeError as error:
                 log("prepare: open report is not this workbook (%s)" % error)
                 order = None
+            if order is not None:
+                unknown = [code for code in missing if code not in state["done"]]
+                if unknown:
+                    log("prepare: open report lacks %s of %s codes; re-preparing"
+                        % (len(unknown), len(expected)))
+                    order = None
         if order is None:
             ensure_cockpit(page)
             prepare_report(page, codes, start, end)
             tree = discover_tree(page)
-            order, initial = read_all(page, tree, expected)
+            order, initial, missing = read_settled(page, tree, expected, state["done"])
 
+        absent_done, absent_unknown = split_missing(missing, state["done"])
+        state["missing"] = absent_unknown
+        if absent_done:
+            log("SKIP: %s already-annulled codes not shown by the tree; counted as annulled: %s"
+                % (len(absent_done), absent_done))
+        if absent_unknown:
+            log("ALERT: %s of %s codes are not in the tree and will be skipped: %s"
+                % (len(absent_unknown), len(expected), absent_unknown))
         log("tree=%s operations=%s" % (tree["base"], tree["ops"]))
-        log("complete preflight inventory: %s / %s" % (len(expected), len(expected)))
-        bad = {code: initial.get(code) for code in expected if initial.get(code) not in (GREEN, RED)}
+        log("preflight inventory: present=%s already_done=%s missing=%s of %s"
+            % (len(expected) - len(missing), len(absent_done), len(absent_unknown),
+               len(expected)))
+        bad = {code: initial.get(code) for code in expected
+               if code not in missing and initial.get(code) not in (GREEN, RED)}
         if bad:
             raise RuntimeError("Unexpected status icons: %s" % bad)
+        if state["uncertain"]:
+            resolve_uncertain(state, initial)
         for code in expected:
-            if initial[code] == RED:
+            if code not in missing and initial[code] == RED:
                 state["done"].setdefault(code, "already_red")
         for code in list(state["done"]):
-            if code in expected and initial[code] != RED:
+            if code in expected and code not in missing and initial[code] != RED:
                 raise RuntimeError("Saved completion conflicts with live status: %s" % code)
         save_state(state_file, state)
-        green = sum(initial[code] == GREEN for code in expected)
-        log("starting: red=%s, green=%s" % (len(expected) - green, green))
+        present = [code for code in expected if code not in missing]
+        green = sum(initial[code] == GREEN for code in present)
+        log("starting: red=%s, green=%s" % (len(present) - green, green))
 
         if args.dry_run:
-            log("DRY-RUN: no clicks; %s/%s present, %s green" % (len(expected), len(codes), green))
+            log("DRY-RUN: no clicks; %s/%s present, %s green, %s already annulled"
+                % (len(present), len(codes), green, len(absent_done)))
             return 0
 
         for code in order:
@@ -695,15 +769,26 @@ def main(argv=None):
                 continue
             annul_one(page, tree, code, order, state, state_file)
 
-        final_order, final = read_all(page, tree, expected)
-        remaining = sorted(code for code in expected if final.get(code) != RED)
+        final_order, final, final_missing = read_all(page, tree, expected)
+        final_done, final_unknown = split_missing(final_missing, state["done"])
+        remaining = sorted(code for code in expected if code in final and final[code] != RED)
         if remaining:
             raise RuntimeError("Final verification failed; non-red codes: %s" % remaining)
-        log("FINAL: %s/%s red; annulled=%s; already_red=%s; uncertain=%s" % (
-            len(expected) - len(remaining), len(codes),
+        state["missing"] = final_unknown
+        save_state(state_file, state)
+        if final_done:
+            log("SKIP: %s already-annulled codes not in the final tree; counted as annulled: %s"
+                % (len(final_done), final_done))
+        if final_unknown:
+            log("ALERT: %s codes were not in the final tree scan: %s"
+                % (len(final_unknown), final_unknown))
+        red = sum(1 for code in expected if final.get(code) == RED) + len(final_done)
+        log("FINAL: %s/%s red; annulled=%s; already_red=%s; uncertain=%s; missing=%s" % (
+            red, len(codes),
             sum(v == "annulled" for v in state["done"].values()),
             sum(v == "already_red" for v in state["done"].values()),
-            len(state["uncertain"])))
+            len(state["uncertain"]),
+            len(final_unknown)))
         return 0
 
 

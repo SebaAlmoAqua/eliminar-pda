@@ -98,25 +98,25 @@ $env:PYTHONIOENCODING = "utf-8"
 .\.venv\Scripts\python.exe "Automatizar-sap\eliminacion-sap\sap_annul_batch.py" "Automatizar-sap\eliminacion-sap\WE 25-26-27.xlsx" --session <session>
 ```
 
-Add `--dry-run` for a read-only preflight (full inventory, no clicks). Expected preflight lines: `tree=... operations=N`, `complete preflight inventory: N / N`, `starting: red=..., green=...`.
+Add `--dry-run` for a read-only preflight (full inventory, no clicks). Expected preflight lines: `tree=... operations=N`, `preflight inventory: present=N already_done=N missing=N of N`, `starting: red=..., green=...`.
 
 What the runner does:
 
 1. Reads the workbook, derives `WA`/`WE`, the codes and the creation-date range; rejects mixed, duplicate or empty input.
 2. Resolves the CDP URL, requires exactly one `sap-client=300` tab, and discovers the operation tree and its scrollbar.
 3. If no report is open, or the open report does not contain every workbook code, prepares the cockpit and re-runs the report (see Run above).
-4. Reads the **complete** tree top-to-bottom before any click and fails if any workbook code is missing.
+4. Reads the **complete** tree top-to-bottom before any click. If the open report lacks workbook codes it re-runs the report; a code still absent that this workbook already annulled (state `done`) is counted as annulled, and a code absent that was never annulled is skipped with an `ALERT:` log line while the rest of the workbook runs.
 5. Walks the tree in observed order (top to bottom) and, per code: positions the row, asserts the icon is green, opens the detail by double-clicking the operation button, waits for the detail title `... Operación PDA <code> - ...`, asserts `Anular` exists and the tree icon is still green, then clicks `Anular` once.
 6. Postcondition: red icon (`#_SAPGUI-icons_1_s_b_bokd` → `#_SAPGUI-icons_1_s_b_ston`) **and** `Anular` absent. The `Con éxito` message is not required.
-7. Any uncertain result (click issued, postcondition unproven) is recorded in `uncertain` and stops the run with no retry. A click that provably did nothing (still green, `Anular` still present) is re-issued once — that is a no-op, not an uncertain annulment.
-8. Final pass re-reads the full tree and fails if any workbook code is not red.
+7. Any uncertain result (click issued, postcondition unproven) is recorded in `uncertain` and stops the run with no retry. A click that provably did nothing (still green, `Anular` still present) is re-issued once — that is a no-op, not an uncertain annulment. The next run reconciles an uncertain code against the live tree before any click: red counts as annulled, green goes through the normal guarded click.
+8. Final pass re-reads the full tree and fails if any workbook code still present is not red; absent codes already annulled in state are counted as annulled, and never-annulled absent codes are listed in an `ALERT:` line instead.
 
 RESB message errors are expected and harmless: "ese error da igual, lo importante es poder anular".
 
 ## Safety rules (non-negotiable)
 
 - Verify each operation before exactly one annulment click.
-- Never retry an uncertain result.
+- Never retry an uncertain result blindly; the next run reconciles it against the live tree first.
 - Never bypass WDAC/FortiEDR or the browser session.
 - Annul in observed tree order; no reordering, no parallelism.
 - Never use `Finalizar`; the SAP logo (`cuaheader-logo`) returns to SAP Easy Access safely.
@@ -126,10 +126,10 @@ RESB message errors are expected and harmless: "ese error da igual, lo important
 
 Per workbook, under `%TEMP%\sap_annul\`:
 
-- `<slug>.state.json` — `done` (code → `annulled` / `already_red`) and `uncertain`.
+- `<slug>.state.json` — `done` (code → `annulled` / `already_red`), `uncertain` and `missing`.
 - `<slug>.log` — timestamped run log.
 
-Resume is per file: re-running the same workbook skips codes already `annulled`. A non-empty `uncertain` list stops the run until reviewed by hand.
+Resume is per file: re-running the same workbook skips codes already `annulled`. A non-empty `uncertain` list is reconciled against the live tree on the next run (red = annulled, green = normal guarded click); a code absent from the report is logged as an `ALERT:` and left in `uncertain` without stopping the run. Codes absent from the tree scan that state already marks annulled are counted as annulled (no alert); the remaining absent codes go to `missing`, are logged as an `ALERT:` and are skipped, so the rest of the workbook still runs. When the prior run left an uncertain result, the report is re-executed first so the tree is rendered fresh, never reused from the stale page.
 
 ## Tree traversal notes
 

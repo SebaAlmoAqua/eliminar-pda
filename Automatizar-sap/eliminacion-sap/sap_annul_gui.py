@@ -31,6 +31,7 @@ class App:
         self.workbook = ""
         self.total = 0
         self.annulled = 0
+        self.alerts = 0
         self.cancelled = False
         root.title("Eliminación PDA — SAP")
         root.geometry("980x620")
@@ -123,6 +124,7 @@ class App:
         self.status.configure(text="Iniciando…", fg="#444444")
         self.run_button.configure(state="disabled")
         self.annulled = 0
+        self.alerts = 0
         self.cancelled = False
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         try:
@@ -190,6 +192,9 @@ class App:
             self.cancel_button.configure(state="disabled")
             if self.cancelled:
                 self.status.configure(text="Cancelado; lo ya anulado quedó guardado.", fg="#b36b00")
+            elif code == 0 and self.alerts:
+                self.status.configure(text="Terminó bien con %s alerta(s); revisá el log." % self.alerts,
+                                      fg="#b36b00")
             elif code == 0:
                 self.status.configure(text="Terminó bien.", fg="#006400")
             else:
@@ -215,7 +220,11 @@ class App:
             self.status.configure(text="Login OK; preparando el cockpit…", fg="#b36b00")
         elif body.startswith("prepare: "):
             self.status.configure(text="Preparando: " + body[len("prepare: "):], fg="#444444")
-        elif body.startswith("complete preflight inventory"):
+        elif body.startswith("ALERT"):
+            self.alerts += 1
+            self.status.configure(text="Alerta: el reporte no muestra todos los códigos; "
+                                       "se omiten los faltantes (ver log).", fg="#b36b00")
+        elif body.startswith("preflight inventory"):
             self.status.configure(text="Preflight completo; anulando…", fg="#b36b00")
         elif body.startswith("starting: "):
             match = re.search(r"green=(\d+)", body)

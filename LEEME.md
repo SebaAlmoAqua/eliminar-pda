@@ -39,6 +39,11 @@ workbook, el flujo prepara el cockpit, verifica cada operación y anula.
 
 Un archivo por corrida. Nunca mezclar WA y WE. El flujo no guarda credenciales.
 
+Si el reporte no muestra algún código del workbook, el flujo anula los que sí
+están. Los que ya figuraban como anulados se cuentan igual; el resto se omite con
+una línea `ALERT:` en el log y la GUI termina con `Terminó bien con N alerta(s)`.
+Revisá esos códigos a mano.
+
 ## Dónde queda el estado
 
 `%TEMP%\sap_annul\<archivo>.state.json` y `.log`. La corrida se reanuda sola al
@@ -54,5 +59,7 @@ relee el árbol.
   abierta.
 - **`SAP login was not completed in 900s`**: no se inició sesión a tiempo;
   volvé a ejecutar.
+- **`Terminó bien con N alerta(s)`**: el reporte no mostró todos los códigos del
+  workbook; se anularon los presentes y los faltantes quedaron listados en el log.
 - **`agent-browser` no encontrado**: cerrá y abrí PowerShell de nuevo, o
   reinstalá Node.js.
