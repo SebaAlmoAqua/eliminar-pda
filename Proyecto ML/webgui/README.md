@@ -106,10 +106,10 @@ What the runner does:
 2. Resolves the CDP URL, requires exactly one `sap-client=300` tab, and discovers the operation tree and its scrollbar.
 3. If no report is open, or the open report does not contain every workbook code, prepares the cockpit and re-runs the report (see Run above).
 4. Reads the **complete** tree top-to-bottom before any click. If the open report lacks workbook codes it re-runs the report; a code still absent that this workbook already annulled (state `done`) is counted as annulled, and a code absent that was never annulled is skipped with an `ALERT:` log line while the rest of the workbook runs.
-5. Walks the tree in observed order (top to bottom) and, per code: positions the row, asserts the icon is green, opens the detail by double-clicking the operation button, waits for the detail title `... Operación PDA <code> - ...`, asserts `Anular` exists and the tree icon is still green, then clicks `Anular` once.
+5. Walks the tree in observed order (top to bottom) and, per code: positions the row, asserts the icon is green, opens the detail by double-clicking the operation button, waits for the detail title `... Operación PDA <code> - ...`, asserts `Anular` exists and enabled, then clicks `Anular` once. Opening the detail can re-render the virtual tree away from the row: a row that is no longer rendered (`status_icon` → `None`) is tolerated, because the verified detail title plus a fresh enabled `Anular` are the guard; only a visible non-green icon blocks.
 6. Postcondition: red icon (`#_SAPGUI-icons_1_s_b_bokd` → `#_SAPGUI-icons_1_s_b_ston`) **and** `Anular` absent. The `Con éxito` message is not required.
-7. Any uncertain result (click issued, postcondition unproven) is recorded in `uncertain` and stops the run with no retry. A click that provably did nothing (still green, `Anular` still present) is re-issued once — that is a no-op, not an uncertain annulment. The next run reconciles an uncertain code against the live tree before any click: red counts as annulled, green goes through the normal guarded click.
-8. Final pass re-reads the full tree and fails if any workbook code still present is not red; absent codes already annulled in state are counted as annulled, and never-annulled absent codes are listed in an `ALERT:` line instead.
+7. A failure after the click (postcondition unproven) is uncertain: it is recorded in `uncertain` and stops the run with no retry. A click that provably did nothing (still green, `Anular` still present) is re-issued once — that is a no-op, not an uncertain annulment. A failure **before** any click (guard, locator or positioning) records no state, logs `ALERT: <code> skipped after pre-click guard (<error>); no click was issued`, and the run continues with the next code; five consecutive pre-click failures stop the run. The next run reconciles an uncertain code against the live tree before any click: red counts as annulled, green goes through the normal guarded click.
+8. Final pass re-reads the full tree and fails if any workbook code still present is not red; absent codes already annulled in state are counted as annulled, never-annulled absent codes are listed in an `ALERT:` line, and the `FINAL:` summary reports `blocked=N` for codes skipped before any click.
 
 RESB message errors are expected and harmless: "ese error da igual, lo importante es poder anular".
 
@@ -134,7 +134,7 @@ Resume is per file: re-running the same workbook skips codes already `annulled`.
 ## Tree traversal notes
 
 - The tree is virtualized: only rows with `getBoundingClientRect().height > 0` exist. 49–51 operation buttons are in the DOM at once for 265 operations.
-- Positioning uses absolute proportional thumb drags plus a bounded keyboard sweep.
+- Positioning uses absolute proportional thumb drags plus a bounded keyboard sweep. For large gaps the sweep uses `PageUp`/`PageDown` (arrows only within 12 rows): in a 649-row tree the whole scrollbar travel is ~126 px, so a 9 px nudge is ~46 rows and arrow-only convergence is impossible.
 - Inventory sweep uses `PageDown`, not track clicks: repeated track clicks skipped rows on `tree#C145` (partial reads). A `PageDown` sweep reads **265/265 in 33 presses**, +8 rows per press.
 - Operation nodes are the 10-digit buttons whose id contains `&Hierarchy#i`; material numbers use column ids like `C          5#i`. `operation_rows` filters on the hierarchy discriminator and falls back to all 10-digit nodes only if the layout differs.
 - After acting, the detail view can re-render the tree; always re-position before re-reading an icon.
@@ -150,6 +150,7 @@ Resume is per file: re-running the same workbook skips codes already `annulled`.
 
 - `WA 25-26-27.xlsx`: `FINAL: 265/265 red; annulled=264; already_red=1; uncertain=0`. One `RETRY-CLICK` (`2884320252`) proven a no-op.
 - `WE 25-26-27.xlsx`: `265 codes, type=WE`; report `265  Operaciones PDA`; `FINAL: 265/265 red; annulled=265; already_red=0; uncertain=0`. A follow-up dry-run re-read the whole tree: `265/265 present, 0 green`.
+- `WA LOTE 0241-42-43-44.xlsx` (649 codes): after an aborted run left the detail of `2901814273` open, the preflight still read the full tree (`649/649 present, red=261, green=388`, no `ALERT`), `position_code` brought that operation into view in 32 s with the `PageUp`/`PageDown` sweep, the detail title matched and `Anular` was present and enabled. The earlier `Could not bring exact operation ... into view` and `detail icon changed` failures no longer occur.
 - `2026-11-10` — automatic preparation and login wait, live: session at `Entrada al sistema`; the command logged `SAP login required: log in in the opened window (waiting up to 900s)`, detected the manual login (`login detected; continuing`), set `AI09`, uploaded `265` codes, filled `04.11.2026 .. 06.11.2026`, ran `Ejecutar`, expanded `Proceso de troceado` and read `complete preflight inventory: 265 / 265`, `starting: red=265, green=0`. Read-only `--dry-run`; no annulment clicks. A second run with the session dead opened a headed window by itself and waited for the login.
 
 ## Archived batch runner

@@ -60,6 +60,12 @@ relee el árbol.
 - **`SAP login was not completed in 900s`**: no se inició sesión a tiempo;
   volvé a ejecutar.
 - **`Terminó bien con N alerta(s)`**: el reporte no mostró todos los códigos del
-  workbook; se anularon los presentes y los faltantes quedaron listados en el log.
+  workbook, o algún código se omitió antes de hacer clic. Los presentes se
+  anularon y los faltantes quedaron listados en el log.
+- **`ALERT: <código> skipped after pre-click guard ...; no click was issued`**: la
+  guarda previa al clic falló (o el árbol virtual ya no mostraba esa fila) y no se
+  anuló nada para ese código. La corrida sigue con el siguiente; cinco fallas
+  seguidas antes de cualquier clic cortan la corrida. Volvé a ejecutar el mismo
+  workbook y ese código se reintenta.
 - **`agent-browser` no encontrado**: cerrá y abrí PowerShell de nuevo, o
   reinstalá Node.js.

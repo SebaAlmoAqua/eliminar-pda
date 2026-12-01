@@ -591,20 +591,27 @@ def position_code(page, tree, order, code):
         if code in visible_codes(page, tree):
             return
 
-    # Keyboard fallback: the virtual window can leave the last row unreachable by the thumb.
-    for _ in range(40):
+    # Keyboard fallback: PageUp/PageDown close large gaps, arrows fine-tune the last rows.
+    # A 649-row tree is ~80 windows; the thumb drag can land many rows away.
+    for _ in range(160):
         visible = visible_codes(page, tree)
         ranks = sorted(order.index(value) for value in visible if value in order)
         if not ranks:
             raise RuntimeError("No operation rows visible while locating %s" % code)
-        downward = rank > ranks[-1]
-        anchor = order[ranks[-1] if downward else ranks[0]]
+        if rank < ranks[0]:
+            key = "PageUp" if ranks[0] - rank > 12 else "ArrowUp"
+            anchor = order[ranks[0]]
+        elif rank > ranks[-1]:
+            key = "PageDown" if rank - ranks[-1] > 12 else "ArrowDown"
+            anchor = order[ranks[-1]]
+        else:
+            key, anchor = "ArrowDown", order[ranks[0]]
         point = page.evaluate(CLICK_POINT, {"tree": tree["id"], "code": anchor})
         if not point:
             raise RuntimeError("No clickable row while locating %s" % code)
         page.mouse.click(point["x"], point["y"])
         page.wait_for_timeout(250)
-        page.keyboard.press("ArrowDown" if downward else "ArrowUp")
+        page.keyboard.press(key)
         page.wait_for_timeout(350)
         if code in visible_codes(page, tree):
             return
@@ -644,7 +651,12 @@ def annul_one(page, tree, code, order, state, state_file):
         button = page.get_by_role("button", name="Anular", exact=True)
         if button.count() != 1 or not button.is_enabled():
             raise RuntimeError("Preflight stopped for %s: Anular unavailable" % code)
-        if status_icon(page, tree, code) != GREEN:
+        after_icon = status_icon(page, tree, code)
+        if after_icon is None:
+            # Opening the detail can re-render the virtual tree away from this row.
+            # The verified detail title plus a fresh enabled Anular are the guard.
+            log("note %s: tree row not rendered; the detail title and Anular guard stand" % code)
+        elif after_icon != GREEN:
             raise RuntimeError("Preflight stopped for %s: detail icon changed" % code)
         button.click()
         clicked = True
@@ -673,6 +685,11 @@ def annul_one(page, tree, code, order, state, state_file):
     save_state(state_file, state)
     count = sum(value == "annulled" for value in state["done"].values())
     log("OK %s: red icon, Anular absent; annulled=%s" % (code, count))
+
+
+def is_uncertain_failure(code, state):
+    """A failure after the click is uncertain and fatal; a pre-click guard failure is skippable."""
+    return any(entry["code"] == code for entry in state["uncertain"])
 
 
 def parse_args(argv):
@@ -764,14 +781,30 @@ def main(argv=None):
                 % (len(present), len(codes), green, len(absent_done)))
             return 0
 
+        blocked = []
+        consecutive = 0
         for code in order:
             if code not in expected or code in state["done"]:
                 continue
-            annul_one(page, tree, code, order, state, state_file)
+            try:
+                annul_one(page, tree, code, order, state, state_file)
+                consecutive = 0
+            except Exception as error:
+                if is_uncertain_failure(code, state):
+                    raise
+                blocked.append(code)
+                consecutive += 1
+                log("ALERT: %s skipped after pre-click guard (%s); no click was issued"
+                    % (code, error))
+                if consecutive >= 5:
+                    raise RuntimeError("5 consecutive operations failed before any click; "
+                                       "stopping (last: %s)" % error)
 
         final_order, final, final_missing = read_all(page, tree, expected)
         final_done, final_unknown = split_missing(final_missing, state["done"])
-        remaining = sorted(code for code in expected if code in final and final[code] != RED)
+        blocked_set = set(blocked)
+        remaining = sorted(code for code in expected
+                           if code not in blocked_set and code in final and final[code] != RED)
         if remaining:
             raise RuntimeError("Final verification failed; non-red codes: %s" % remaining)
         state["missing"] = final_unknown
@@ -782,13 +815,18 @@ def main(argv=None):
         if final_unknown:
             log("ALERT: %s codes were not in the final tree scan: %s"
                 % (len(final_unknown), final_unknown))
+        skipped = sorted(code for code in blocked if final.get(code) != RED)
+        if skipped:
+            log("ALERT: %s codes were skipped before any click: %s"
+                % (len(skipped), skipped))
         red = sum(1 for code in expected if final.get(code) == RED) + len(final_done)
-        log("FINAL: %s/%s red; annulled=%s; already_red=%s; uncertain=%s; missing=%s" % (
+        log("FINAL: %s/%s red; annulled=%s; already_red=%s; uncertain=%s; missing=%s; blocked=%s" % (
             red, len(codes),
             sum(v == "annulled" for v in state["done"].values()),
             sum(v == "already_red" for v in state["done"].values()),
             len(state["uncertain"]),
-            len(final_unknown)))
+            len(final_unknown),
+            len(skipped)))
         return 0
 
 

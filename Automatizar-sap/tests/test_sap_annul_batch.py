@@ -96,3 +96,11 @@ def test_read_settled_accepts_absent_already_annulled_without_rescanning(monkeyp
     monkeypatch.setattr(batch, "read_all", fake_read_all)
     assert batch.read_settled(FakePage(), {}, {CODE}, {CODE: "annulled"}) == ([], {}, [CODE])
     assert len(calls) == 1
+
+
+def test_uncertain_failure_is_fatal_but_pre_click_failure_is_skippable():
+    state = {"done": {}, "uncertain": []}
+    assert batch.is_uncertain_failure(CODE, state) is False
+    state["uncertain"].append({"code": CODE, "result": "RuntimeError"})
+    assert batch.is_uncertain_failure(CODE, state) is True
+    assert batch.is_uncertain_failure("2890660199", state) is False
