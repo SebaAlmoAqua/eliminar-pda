@@ -222,8 +222,7 @@ class App:
             self.status.configure(text="Preparando: " + body[len("prepare: "):], fg="#444444")
         elif body.startswith("ALERT"):
             self.alerts += 1
-            self.status.configure(text="Alerta: el reporte no muestra todos los códigos; "
-                                       "se omiten los faltantes (ver log).", fg="#b36b00")
+            self.status.configure(text="Alerta %s: revisá el log." % self.alerts, fg="#b36b00")
         elif body.startswith("preflight inventory"):
             self.status.configure(text="Preflight completo; anulando…", fg="#b36b00")
         elif body.startswith("starting: "):

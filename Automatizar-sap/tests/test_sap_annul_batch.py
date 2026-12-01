@@ -2,6 +2,8 @@
 import os
 import sys
 
+import pytest
+
 APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "eliminacion-sap")
 sys.path.insert(0, APP)
 
@@ -104,3 +106,51 @@ def test_uncertain_failure_is_fatal_but_pre_click_failure_is_skippable():
     state["uncertain"].append({"code": CODE, "result": "RuntimeError"})
     assert batch.is_uncertain_failure(CODE, state) is True
     assert batch.is_uncertain_failure("2890660199", state) is False
+
+
+def test_load_state_defaults_blocked_for_new_and_old_files(tmp_path):
+    path = tmp_path / "state.json"
+    assert batch.load_state(str(path))["blocked"] == {}
+    path.write_text('{"done": {}, "uncertain": []}', encoding="utf-8")
+    assert batch.load_state(str(path))["blocked"] == {}
+
+
+class FakeLocator:
+    def __init__(self, count):
+        self._count = count
+
+    def count(self):
+        return self._count
+
+    def dblclick(self, timeout=None):
+        pass
+
+
+class DetailWithoutAnular:
+    """A verified detail whose page exposes code rows but no Anular action."""
+
+    def __init__(self, code):
+        self.code = code
+
+    def get_by_role(self, role, name, exact):
+        return FakeLocator(1 if name == self.code else 0)
+
+    def wait_for_function(self, script, arg=None, timeout=None):
+        pass
+
+    def wait_for_timeout(self, milliseconds):
+        pass
+
+    def title(self):
+        return "Softproviding Core - Operación PDA %s - Los campos están bloqu" % self.code
+
+
+def test_detail_without_anular_is_blocked_not_uncertain(monkeypatch):
+    monkeypatch.setattr(batch, "position_code", lambda *args: None)
+    monkeypatch.setattr(batch, "status_icon", lambda *args: batch.GREEN)
+    state = {"done": {}, "uncertain": [], "blocked": {}}
+    with pytest.raises(batch.NotAnnullable):
+        batch.annul_one(DetailWithoutAnular(CODE), {}, CODE, [CODE], state, "unused")
+    assert state["uncertain"] == []
+    assert state["done"] == {}
+    assert state["blocked"] == {}

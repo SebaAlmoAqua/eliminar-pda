@@ -67,5 +67,9 @@ relee el árbol.
   anuló nada para ese código. La corrida sigue con el siguiente; cinco fallas
   seguidas antes de cualquier clic cortan la corrida. Volvé a ejecutar el mismo
   workbook y ese código se reintenta.
+- **`ALERT: <código> skipped as not annullable ...`**: el detalle de ese código no
+  ofrece `Anular`, así que SAP no permite anularlo. Queda registrado en `blocked`,
+  la corrida sigue con el resto y en las próximas corridas ese código se omite sin
+  abrir el detalle. Si querés reintentarlo, borrá el `.state.json` de ese workbook.
 - **`agent-browser` no encontrado**: cerrá y abrí PowerShell de nuevo, o
   reinstalá Node.js.

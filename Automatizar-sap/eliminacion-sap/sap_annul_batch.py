@@ -240,7 +240,12 @@ def load_state(path):
     state.setdefault("done", {})
     state.setdefault("uncertain", [])
     state.setdefault("missing", [])
+    state.setdefault("blocked", {})
     return state
+
+
+class NotAnnullable(RuntimeError):
+    """The verified detail has no Anular action: SAP will not annul this operation."""
 
 
 def save_state(path, state):
@@ -649,6 +654,8 @@ def annul_one(page, tree, code, order, state, state_file):
     clicked = False
     try:
         button = page.get_by_role("button", name="Anular", exact=True)
+        if button.count() == 0:
+            raise NotAnnullable("the verified detail has no Anular action")
         if button.count() != 1 or not button.is_enabled():
             raise RuntimeError("Preflight stopped for %s: Anular unavailable" % code)
         after_icon = status_icon(page, tree, code)
@@ -672,6 +679,8 @@ def annul_one(page, tree, code, order, state, state_file):
         after = status_icon(page, tree, code)
         if after != RED or page.evaluate(ANULAR_COUNT) != 0:
             raise RuntimeError("Postcondition failed: icon=%s, Anular still present" % after)
+    except NotAnnullable:
+        raise
     except Exception as error:
         if clicked:
             state["uncertain"].append({"code": code, "result": type(error).__name__})
@@ -775,24 +784,34 @@ def main(argv=None):
         present = [code for code in expected if code not in missing]
         green = sum(initial[code] == GREEN for code in present)
         log("starting: red=%s, green=%s" % (len(present) - green, green))
+        if state["blocked"]:
+            log("SKIP: %s codes are recorded as not annullable (no Anular in the detail); "
+                "delete the state file to retry them: %s"
+                % (len(state["blocked"]), sorted(state["blocked"])))
 
         if args.dry_run:
             log("DRY-RUN: no clicks; %s/%s present, %s green, %s already annulled"
                 % (len(present), len(codes), green, len(absent_done)))
             return 0
 
-        blocked = []
+        transient = []
         consecutive = 0
         for code in order:
-            if code not in expected or code in state["done"]:
+            if code not in expected or code in state["done"] or code in state["blocked"]:
                 continue
             try:
                 annul_one(page, tree, code, order, state, state_file)
                 consecutive = 0
+            except NotAnnullable as error:
+                state["blocked"][code] = str(error)
+                save_state(state_file, state)
+                consecutive = 0
+                log("ALERT: %s skipped as not annullable (%s); no click was issued"
+                    % (code, error))
             except Exception as error:
                 if is_uncertain_failure(code, state):
                     raise
-                blocked.append(code)
+                transient.append(code)
                 consecutive += 1
                 log("ALERT: %s skipped after pre-click guard (%s); no click was issued"
                     % (code, error))
@@ -802,11 +821,16 @@ def main(argv=None):
 
         final_order, final, final_missing = read_all(page, tree, expected)
         final_done, final_unknown = split_missing(final_missing, state["done"])
-        blocked_set = set(blocked)
+        blocked_set = set(state["blocked"])
+        skipped = set(transient)
         remaining = sorted(code for code in expected
-                           if code not in blocked_set and code in final and final[code] != RED)
+                           if code not in blocked_set and code not in skipped
+                           and code in final and final[code] != RED)
         if remaining:
             raise RuntimeError("Final verification failed; non-red codes: %s" % remaining)
+        for code in list(state["blocked"]):
+            if final.get(code) == RED or code in final_done:
+                del state["blocked"][code]
         state["missing"] = final_unknown
         save_state(state_file, state)
         if final_done:
@@ -815,18 +839,22 @@ def main(argv=None):
         if final_unknown:
             log("ALERT: %s codes were not in the final tree scan: %s"
                 % (len(final_unknown), final_unknown))
-        skipped = sorted(code for code in blocked if final.get(code) != RED)
         if skipped:
-            log("ALERT: %s codes were skipped before any click: %s"
-                % (len(skipped), skipped))
+            log("ALERT: %s codes were skipped after a pre-click guard failure: %s"
+                % (len(skipped), sorted(skipped)))
+        if state["blocked"]:
+            log("ALERT: %s codes cannot be annulled (no Anular in the detail): %s"
+                % (len(state["blocked"]), sorted(state["blocked"])))
         red = sum(1 for code in expected if final.get(code) == RED) + len(final_done)
-        log("FINAL: %s/%s red; annulled=%s; already_red=%s; uncertain=%s; missing=%s; blocked=%s" % (
-            red, len(codes),
-            sum(v == "annulled" for v in state["done"].values()),
-            sum(v == "already_red" for v in state["done"].values()),
-            len(state["uncertain"]),
-            len(final_unknown),
-            len(skipped)))
+        log("FINAL: %s/%s red; annulled=%s; already_red=%s; uncertain=%s; missing=%s; "
+            "blocked=%s; skipped=%s" % (
+                red, len(codes),
+                sum(v == "annulled" for v in state["done"].values()),
+                sum(v == "already_red" for v in state["done"].values()),
+                len(state["uncertain"]),
+                len(final_unknown),
+                len(state["blocked"]),
+                len(skipped)))
         return 0
 
 
